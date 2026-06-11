@@ -35,3 +35,12 @@ def test_identity_meshes_score_perfect():
     assert abs(rep.volume_ratio - 1.0) < 0.01
     assert rep.max_dev < 0.01      # ~0 deviation, normalized
     assert rep.watertight is True
+
+
+def test_mismatched_meshes_fail():
+    a = trimesh.creation.box(extents=(20, 20, 20))
+    b = trimesh.creation.box(extents=(20, 20, 4))   # same footprint, 1/5 height
+    rep = compare_meshes(a, b, n=4000)
+    assert rep.verdict == "fail"
+    assert rep.score < 0.5
+    assert rep.messages   # explains why
