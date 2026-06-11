@@ -8,6 +8,7 @@ from __future__ import annotations
 import numpy as np
 
 from OCC.Core.gp import gp_Pnt
+from OCC.Core.BRep import BRep_Builder
 from OCC.Core.BRepBuilderAPI import (
     BRepBuilderAPI_MakePolygon,
     BRepBuilderAPI_MakeFace,
@@ -16,11 +17,16 @@ from OCC.Core.BRepBuilderAPI import (
 )
 from OCC.Core.TopExp import TopExp_Explorer
 from OCC.Core.TopAbs import TopAbs_SHELL
-from OCC.Core.TopoDS import topods
+from OCC.Core.TopoDS import topods, TopoDS_Compound
 
 
 def mesh_to_solid(mesh):
-    """Build a faceted BREP solid from a triangle mesh (`mesh.vertices`, `mesh.faces`)."""
+    """Build a faceted BREP solid (or compound of solids) from a triangle mesh.
+
+    Single-shell meshes return a TopoDS_Solid.  Multi-shell meshes (e.g.
+    multi-body parts) return a TopoDS_Compound containing one solid per shell,
+    so that all geometry is preserved faithfully.
+    """
     verts = np.asarray(mesh.vertices, dtype=float)
     faces = np.asarray(mesh.faces, dtype=int)
 
@@ -43,7 +49,26 @@ def mesh_to_solid(mesh):
     sew.Perform()
     shape = sew.SewedShape()
 
+    # Collect all shells from the sewn result
+    shells = []
     exp = TopExp_Explorer(shape, TopAbs_SHELL)
-    if not exp.More():
+    while exp.More():
+        shells.append(topods.Shell(exp.Current()))
+        exp.Next()
+
+    if not shells:
         raise RuntimeError("mesh did not sew into a closed shell")
-    return BRepBuilderAPI_MakeSolid(topods.Shell(exp.Current())).Solid()
+
+    if len(shells) == 1:
+        # Simple case: single solid
+        return BRepBuilderAPI_MakeSolid(shells[0]).Solid()
+
+    # Multi-shell (multi-body) case: compound of solids, one per shell
+    builder = BRep_Builder()
+    compound = TopoDS_Compound()
+    builder.MakeCompound(compound)
+    for shell in shells:
+        ms = BRepBuilderAPI_MakeSolid(shell)
+        if ms.IsDone():
+            builder.Add(compound, ms.Solid())
+    return compound
