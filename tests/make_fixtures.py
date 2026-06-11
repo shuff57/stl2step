@@ -120,6 +120,31 @@ def write_truth(path: Path):
     path.write_text(json.dumps(truth, indent=2))
 
 
+def make_twisted(path):
+    """A twisted prism: ruled, non-planar sides -> out of scope for reSHape.
+
+    A 20x20x40 box is densely subdivided so the 60-degree twist along its
+    height produces genuinely curved, non-prismatic side faces.  The oracle
+    must flag this part as fail (surface deviation >> 5% of bbox diagonal).
+    """
+    import numpy as np
+    import trimesh
+
+    box = trimesh.creation.box(extents=(20, 20, 40))
+    for _ in range(4):               # densify so the twist is genuinely curved
+        box = box.subdivide()
+    v = box.vertices.copy()
+    z = v[:, 2]
+    t = (z - z.min()) / (z.max() - z.min())     # 0..1 up the height
+    ang = t * (np.pi / 3)                        # up to 60 deg twist
+    c, s = np.cos(ang), np.sin(ang)
+    x = v[:, 0] * c - v[:, 1] * s
+    y = v[:, 0] * s + v[:, 1] * c
+    v[:, 0], v[:, 1] = x, y
+    trimesh.Trimesh(vertices=v, faces=box.faces).export(str(path))
+    print(f"  wrote {path}")
+
+
 def main():
     FIXTURES.mkdir(parents=True, exist_ok=True)
 
@@ -189,6 +214,8 @@ def main():
         "expected_volume_after_removal": 50000.0,
         "note": "clean box once the recessed engraving is stripped",
     }, indent=2))
+
+    make_twisted(FIXTURES / "twisted.stl")
 
     print(f"wrote fixtures to {FIXTURES}")
 

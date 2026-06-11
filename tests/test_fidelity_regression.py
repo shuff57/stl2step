@@ -25,3 +25,15 @@ def test_inscope_part_reconstructs_faithfully(name):
     solid = build_solid(mesh, labels, merged)
     rep = verify_fidelity(mesh, solid, n=8000)
     assert rep.verdict != "fail", f"{name}:\n{rep.summary()}"
+
+
+def test_oracle_flags_nonprismatic_part(tmp_path):
+    """The twisted prism must NOT silently pass: either the build refuses,
+    or the oracle returns a fail verdict."""
+    from reshape.pipeline import convert
+    out = tmp_path / "twisted.step"
+    try:
+        summary = convert(FIX / "twisted.stl", out, on_fail="ignore")
+    except Exception:
+        return                       # pipeline refused to build -> acceptable
+    assert summary["fidelity"].verdict == "fail", summary["fidelity"].summary()
