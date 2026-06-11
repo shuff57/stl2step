@@ -48,11 +48,14 @@ def test_mismatched_meshes_fail():
 
 def test_open_mesh_warns_not_fails():
     box = trimesh.creation.box(extents=(20, 10, 5))
-    holed = box.copy()
-    holed.update_faces(np.arange(1, len(box.faces)))   # drop one face -> open
-    rep = compare_meshes(box, holed, n=4000)
+    loose = box.copy()
+    loose.unmerge_vertices()          # splits shared verts -> not watertight, same geometry
+    assert loose.is_watertight is False
+    rep = compare_meshes(box, loose, n=4000)
     assert rep.verdict == "warn"
     assert rep.watertight is False
+    assert abs(rep.volume_ratio - 1.0) < 0.05   # volume still reported truthfully
+    assert rep.max_dev < 0.01                    # geometry is identical
     assert any("watertight" in m for m in rep.messages)
 
 
