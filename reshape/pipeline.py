@@ -10,6 +10,7 @@ from .io_mesh import load_mesh
 from .segment import segment
 from .fit import fit_primitives, Plane, Cylinder, Cone, Sphere, Torus
 from .merge import consolidate
+from .engraving import strip_engraving
 from .build import build_solid
 from .export import write_step
 
@@ -32,7 +33,10 @@ def convert(
     mesh = load_mesh(stl_path)
     labels = segment(mesh, feature_angle_deg=feature_angle_deg)
     prims = fit_primitives(mesh, labels, tol=tol)
-    merged = consolidate(mesh, labels, prims)
+    merged, face_surface = consolidate(
+        mesh, labels, prims, return_face_surface=True
+    )
+    merged = strip_engraving(mesh, merged, face_surface)
     solid = build_solid(mesh, labels, merged)
     write_step(solid, step_path)
 

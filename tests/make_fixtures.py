@@ -83,6 +83,17 @@ def build_torus():
     return BRepPrimAPI_MakeTorus(axis, 30.0, 8.0).Shape()
 
 
+# Engraved box: a clean 50x50x20 box with a shallow recessed slot ("engraving")
+# cut into the top face. Engraving removal must reconstruct the CLEAN box:
+# 6 faces, volume 50*50*20 = 50000. The recess detail (pocket bottom + walls)
+# borders only the top face, so it is identified as engraving and dropped.
+def build_engraved():
+    base = BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 50.0, 50.0, 20.0).Shape()
+    # engraved slot in the top face, deep enough to be its own surface
+    slot = BRepPrimAPI_MakeBox(gp_Pnt(12.0, 23.0, 18.5), 26.0, 4.0, 2.0).Shape()
+    return BRepAlgoAPI_Cut(base, slot).Shape()
+
+
 def write_stl(shape, path: Path, lin_deflection=0.05, ang_deflection=0.3):
     BRepMesh_IncrementalMesh(shape, lin_deflection, False, ang_deflection, True)
     writer = StlAPI_Writer()
@@ -169,6 +180,14 @@ def main():
         "expected_minor_radius": 8.0,
         "expected_volume": 37899.3,
         "expected_solid": True,
+    }, indent=2))
+
+    engraved = build_engraved()
+    write_stl(engraved, FIXTURES / "engraved.stl")
+    (FIXTURES / "engraved_truth.json").write_text(json.dumps({
+        "expected_faces_after_removal": 6,
+        "expected_volume_after_removal": 50000.0,
+        "note": "clean box once the recessed engraving is stripped",
     }, indent=2))
 
     print(f"wrote fixtures to {FIXTURES}")

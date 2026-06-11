@@ -71,10 +71,13 @@ def consolidate(
     offset_tol: float | None = None,
     radius_tol: float | None = None,
     min_fraction: float = 0.005,
+    return_face_surface: bool = False,
 ):
     """Group same-surface regions, refit each group, drop slivers.
 
-    Returns a consolidated list of primitives (one per real surface).
+    Returns a consolidated list of primitives (one per real surface). With
+    return_face_surface=True, also returns an (F,) array mapping each face to its
+    surface index (or -1 for dropped sliver faces).
     """
     diag = float(np.linalg.norm(mesh.vertices.max(0) - mesh.vertices.min(0)))
     if offset_tol is None:
@@ -114,6 +117,7 @@ def consolidate(
 
     total_tris = int(tri_counts.sum())
     out = []
+    face_surface = np.full(labels.shape, -1, dtype=np.int64)
     for g in groups:
         region_ids = g["regions"]
         group_tris = int(sum(tri_counts[r] for r in region_ids))
@@ -121,6 +125,7 @@ def consolidate(
             continue  # sliver: blend band or noise, no dominant surface
 
         face_mask = np.isin(labels, region_ids)
+        face_surface[face_mask] = len(out)
         vids = np.unique(mesh.faces[face_mask].reshape(-1))
         pts = mesh.vertices[vids]
 
@@ -139,4 +144,6 @@ def consolidate(
             prim, _ = _fit_torus(pts, mesh.vertex_normals[vids])
         out.append(prim)
 
+    if return_face_surface:
+        return out, face_surface
     return out

@@ -17,6 +17,7 @@ STL mesh
   -> segment      region-grow triangles across smooth edges -> one region/surface
   -> fit          plane / cylinder / cone per region (+ scipy refine)
   -> merge        regroup fragmented same-surface regions into one primitive
+  -> strip        remove engraving (small surfaces embedded in one face)
   -> build        feed analytic surfaces to OpenCASCADE MakerVolume ->
                   exact analytic-edge intersections -> watertight solid
   -> export       write STEP (AP214)
@@ -31,6 +32,10 @@ watertight solid: **6 planes + 2 cylinders, 8 analytic-edge faces, 0 splines.**
   faces, slots, bosses, round holes, countersinks, tapers, ball ends, and rings.
 - **Fragmented faces** (one surface split by engraved text / chamfers / uneven
   tessellation) are merged back into one primitive before building.
+- **Engraving is removed.** A cluster of small surfaces embedded in (bordering)
+  exactly one larger face is treated as decorative engraving and stripped; the
+  base face is extended to reconstruct the clean part. Real features are kept:
+  through-holes and fillets/chamfers border two faces, step ledges are large.
 - **Non-convex parts** (steps, holes) are handled: surfaces are intersected into
   cells and every cell whose interior lies inside the mesh is kept and fused, so
   the part can be the union of several cells.

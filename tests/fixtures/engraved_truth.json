@@ -1,0 +1,5 @@
+{
+  "expected_faces_after_removal": 6,
+  "expected_volume_after_removal": 50000.0,
+  "note": "clean box once the recessed engraving is stripped"
+}
