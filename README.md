@@ -52,6 +52,12 @@ pip install -e .
 
 ## Usage
 
+**Desktop UI** (simplest): double-click `run_gui.bat` (Windows), or run
+`stl2step-gui`. Click **Choose part…**, pick an STL/3MF, and the STEP is written
+next to the original file with the same name.
+
+**Command line:**
+
 ```bash
 stl2step part.stl -o part.step
 # options: --feature-angle 25   --tol 0.5
