@@ -113,6 +113,11 @@ def fit_primitives(mesh: Mesh, labels: np.ndarray, tol: float | None = None):
         pts = mesh.vertices[vids]
         plane, presid = _fit_plane(pts)
         if presid <= tol:
+            # SVD gives a sign-ambiguous normal; orient it outward to match the
+            # region's mesh normals so parallel faces stay distinguishable.
+            mean_n = mesh.face_normals[mask].mean(axis=0)
+            if float(plane.normal @ mean_n) < 0:
+                plane.normal = -plane.normal
             prims.append(plane)
         else:
             cyl, _ = _fit_cylinder(pts, mesh.face_normals[mask])

@@ -50,6 +50,13 @@ def build_stepped():
     return BRepAlgoAPI_Fuse(base, upper).Shape()
 
 
+# Thin slab: the two large faces are closer together (0.6mm) than the merge
+# offset tolerance, so a sign-ambiguous plane normal would wrongly fuse them
+# into one face. Ground truth: 6 planes, volume 90*70*0.6 = 3780.
+def build_thin():
+    return BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 90.0, 70.0, 0.6).Shape()
+
+
 def write_stl(shape, path: Path, lin_deflection=0.05, ang_deflection=0.3):
     BRepMesh_IncrementalMesh(shape, lin_deflection, False, ang_deflection, True)
     writer = StlAPI_Writer()
@@ -92,6 +99,16 @@ def main():
         "expected_cylinders": 0,
         "expected_faces": 8,
         "expected_volume": 18000.0,
+        "expected_solid": True,
+    }, indent=2))
+
+    thin = build_thin()
+    write_stl(thin, FIXTURES / "thin.stl")
+    (FIXTURES / "thin_truth.json").write_text(json.dumps({
+        "expected_planes": 6,
+        "expected_cylinders": 0,
+        "expected_faces": 6,
+        "expected_volume": 3780.0,
         "expected_solid": True,
     }, indent=2))
 

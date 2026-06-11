@@ -9,6 +9,7 @@ from OCC.Core.TopAbs import TopAbs_FACE
 from .io_mesh import load_mesh
 from .segment import segment
 from .fit import fit_primitives, Plane, Cylinder
+from .merge import consolidate
 from .build import build_solid
 from .export import write_step
 
@@ -31,13 +32,15 @@ def convert(
     mesh = load_mesh(stl_path)
     labels = segment(mesh, feature_angle_deg=feature_angle_deg)
     prims = fit_primitives(mesh, labels, tol=tol)
-    solid = build_solid(mesh, labels, prims)
+    merged = consolidate(mesh, labels, prims)
+    solid = build_solid(mesh, labels, merged)
     write_step(solid, step_path)
 
     return {
         "regions": int(labels.max()) + 1,
-        "planes": sum(isinstance(p, Plane) for p in prims),
-        "cylinders": sum(isinstance(p, Cylinder) for p in prims),
+        "surfaces": len(merged),
+        "planes": sum(isinstance(p, Plane) for p in merged),
+        "cylinders": sum(isinstance(p, Cylinder) for p in merged),
         "faces": _count_faces(solid),
         "output": str(step_path),
     }

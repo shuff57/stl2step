@@ -29,7 +29,8 @@ def main(argv=None) -> int:
                       tol=args.tol)
 
     print(f"{args.stl} -> {summary['output']}")
-    print(f"  regions   : {summary['regions']}")
+    print(f"  regions   : {summary['regions']}  (raw segmentation)")
+    print(f"  surfaces  : {summary['surfaces']}  (after merge)")
     print(f"  planes    : {summary['planes']}")
     print(f"  cylinders : {summary['cylinders']}")
     print(f"  faces     : {summary['faces']}")

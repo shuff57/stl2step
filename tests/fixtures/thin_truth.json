@@ -1,0 +1,7 @@
+{
+  "expected_planes": 6,
+  "expected_cylinders": 0,
+  "expected_faces": 6,
+  "expected_volume": 3780.0,
+  "expected_solid": true
+}
