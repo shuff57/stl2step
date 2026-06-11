@@ -1,0 +1,40 @@
+"""Command-line entry point: stl2step part.stl -o part.step"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from .pipeline import convert
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="stl2step",
+        description="Convert an STL mesh of a mechanical part to a STEP BREP "
+        "solid with analytic planes and cylinders.",
+    )
+    ap.add_argument("stl", type=Path, help="input STL file")
+    ap.add_argument("-o", "--out", type=Path, help="output STEP file "
+                    "(default: input with .step extension)")
+    ap.add_argument("--feature-angle", type=float, default=25.0,
+                    help="dihedral angle (deg) that separates surfaces "
+                    "(default: 25)")
+    ap.add_argument("--tol", type=float, default=None,
+                    help="fitting tolerance (default: 1%% of bbox diagonal)")
+    args = ap.parse_args(argv)
+
+    out = args.out or args.stl.with_suffix(".step")
+    summary = convert(args.stl, out, feature_angle_deg=args.feature_angle,
+                      tol=args.tol)
+
+    print(f"{args.stl} -> {summary['output']}")
+    print(f"  regions   : {summary['regions']}")
+    print(f"  planes    : {summary['planes']}")
+    print(f"  cylinders : {summary['cylinders']}")
+    print(f"  faces     : {summary['faces']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

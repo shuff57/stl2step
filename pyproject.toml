@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stl2step"
+version = "0.1.0"
+description = "Tier-3 STL -> STEP converter for mechanical parts (analytic planes + cylinders)"
+requires-python = ">=3.10"
+# Runtime deps (pythonocc-core, trimesh, numpy, scipy) come from the conda env;
+# they are not all pip-installable, so they are intentionally not pinned here.
+
+[project.scripts]
+stl2step = "stl2step.cli:main"
+
+[tool.setuptools]
+packages = ["stl2step"]
