@@ -22,11 +22,23 @@ def main(argv=None) -> int:
                     "(default: 25)")
     ap.add_argument("--tol", type=float, default=None,
                     help="fitting tolerance (default: 1%% of bbox diagonal)")
+    ap.add_argument("--strict", action="store_true",
+                    help="exit non-zero and refuse to write if fidelity fails")
+    ap.add_argument("--report", action="store_true",
+                    help="print the full fidelity report as JSON")
     args = ap.parse_args(argv)
 
     out = args.out or args.stl.with_suffix(".step")
-    summary = convert(args.stl, out, feature_angle_deg=args.feature_angle,
-                      tol=args.tol)
+
+    from .verify import LowFidelityError
+    on_fail = "raise" if args.strict else "warn"
+    try:
+        summary = convert(args.stl, out, feature_angle_deg=args.feature_angle,
+                          tol=args.tol, on_fail=on_fail)
+    except LowFidelityError as e:
+        print(f"{args.stl}: REFUSED — low fidelity", file=sys.stderr)
+        print(e.report.summary(), file=sys.stderr)
+        return 1
 
     print(f"{args.stl} -> {summary['output']}")
     print(f"  regions   : {summary['regions']}  (raw segmentation)")
@@ -37,6 +49,18 @@ def main(argv=None) -> int:
     print(f"  spheres   : {summary['spheres']}")
     print(f"  tori      : {summary['tori']}")
     print(f"  faces     : {summary['faces']}")
+
+    rep = summary["fidelity"]
+    if rep is not None:
+        print(rep.summary())
+        if args.report:
+            import json
+            print(json.dumps({
+                "verdict": rep.verdict, "score": rep.score,
+                "volume_ratio": rep.volume_ratio, "area_ratio": rep.area_ratio,
+                "mean_dev": rep.mean_dev, "max_dev": rep.max_dev,
+                "watertight": rep.watertight, "messages": rep.messages,
+            }, indent=2))
     return 0
 
 
