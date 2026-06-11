@@ -44,6 +44,14 @@ class Sphere:
     radius: float
 
 
+@dataclass
+class Torus:
+    center: np.ndarray       # center of the torus (on the axis, in mid-plane)
+    axis_dir: np.ndarray     # unit revolution axis
+    major_radius: float      # radius of the central circle
+    minor_radius: float      # tube radius
+
+
 def _region_vertex_ids(mesh: Mesh, faces_mask: np.ndarray) -> np.ndarray:
     return np.unique(mesh.faces[faces_mask].reshape(-1))
 
@@ -153,6 +161,48 @@ def _fit_sphere(points: np.ndarray) -> tuple[Sphere, float]:
     return Sphere(center=c, radius=r), float(np.abs(resid).max())
 
 
+def _fit_torus(points: np.ndarray, normals: np.ndarray) -> tuple[Torus, float]:
+    # The tube-centers x - r*n lie on the central circle, which is planar. Search
+    # the minor radius r that makes those centers most planar; the plane normal
+    # is the torus axis.
+    n = normals / np.linalg.norm(normals, axis=1, keepdims=True)
+    span = float(np.linalg.norm(points.max(0) - points.min(0)))
+    best = None
+    for r in np.linspace(0.01 * span, 0.5 * span, 100):
+        c = points - r * n
+        cc = c - c.mean(axis=0)
+        s = np.linalg.svd(cc, compute_uv=False)
+        rms = float(s[-1] / np.sqrt(len(c)))   # out-of-plane RMS of the centers
+        if best is None or rms < best[0]:
+            best = (rms, r)
+    r = best[1]
+
+    c = points - r * n
+    center = c.mean(axis=0)
+    _, _, vt = np.linalg.svd(c - center, full_matrices=False)
+    axis = vt[-1]
+    axis = axis / np.linalg.norm(axis)
+
+    inplane = (c - center) - np.outer((c - center) @ axis, axis)
+    R = float(np.linalg.norm(inplane, axis=1).mean())
+
+    # refine center, major and minor radius (axis from SVD is reliable); the
+    # coarse r-grid is only ~0.4mm precise, which is too loose for volume.
+    def residuals(x):
+        cc = x[:3]
+        w = points - cc
+        h = w @ axis
+        rho = np.linalg.norm(w - np.outer(h, axis), axis=1)
+        return np.sqrt((rho - x[3]) ** 2 + h ** 2) - x[4]
+
+    sol = least_squares(residuals, x0=[*center, R, r], method="lm")
+    center = sol.x[:3]
+    R, r = float(sol.x[3]), float(sol.x[4])
+    resid = residuals(sol.x)
+    return (Torus(center=center, axis_dir=axis, major_radius=R, minor_radius=r),
+            float(np.abs(resid).max()))
+
+
 def fit_primitives(mesh: Mesh, labels: np.ndarray, tol: float | None = None):
     if tol is None:
         diag = np.linalg.norm(mesh.vertices.max(0) - mesh.vertices.min(0))
@@ -179,14 +229,19 @@ def fit_primitives(mesh: Mesh, labels: np.ndarray, tol: float | None = None):
             cyl, cr = _fit_cylinder(pts, nrm)
             cone, cnr = _fit_cone(pts, nrm)
             sph, sr = _fit_sphere(pts)
+            # torus needs point/normal pairs -> vertices (on-surface) + their
+            # smooth vertex normals
+            tor, tr = _fit_torus(pts, mesh.vertex_normals[vids])
             if cr <= tol:
                 prims.append(cyl)
             elif cnr <= tol:
                 prims.append(cone)
             elif sr <= tol:
                 prims.append(sph)
+            elif tr <= tol:
+                prims.append(tor)
             else:
-                prim, _ = min([(cyl, cr), (cone, cnr), (sph, sr)],
+                prim, _ = min([(cyl, cr), (cone, cnr), (sph, sr), (tor, tr)],
                               key=lambda t: t[1])
                 prims.append(prim)
     return prims

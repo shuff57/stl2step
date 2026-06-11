@@ -14,10 +14,11 @@ import trimesh
 
 @dataclass
 class Mesh:
-    vertices: np.ndarray       # (V, 3) float
-    faces: np.ndarray          # (F, 3) int
-    face_normals: np.ndarray   # (F, 3) unit
-    face_adjacency: np.ndarray # (M, 2) int -- face-index pairs sharing an edge
+    vertices: np.ndarray        # (V, 3) float
+    faces: np.ndarray           # (F, 3) int
+    face_normals: np.ndarray    # (F, 3) unit
+    face_adjacency: np.ndarray  # (M, 2) int -- face-index pairs sharing an edge
+    vertex_normals: np.ndarray  # (V, 3) unit -- smooth normals at vertices
 
 
 def load_mesh(path: str | Path) -> Mesh:
@@ -28,4 +29,5 @@ def load_mesh(path: str | Path) -> Mesh:
         faces=np.asarray(tm.faces, dtype=np.int64),
         face_normals=np.asarray(tm.face_normals, dtype=float),
         face_adjacency=np.asarray(tm.face_adjacency, dtype=np.int64),
+        vertex_normals=np.asarray(tm.vertex_normals, dtype=float),
     )

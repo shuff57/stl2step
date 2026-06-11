@@ -20,6 +20,7 @@ from OCC.Core.Geom import (
     Geom_CylindricalSurface,
     Geom_ConicalSurface,
     Geom_SphericalSurface,
+    Geom_ToroidalSurface,
 )
 from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeFace
 from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Fuse
@@ -31,9 +32,11 @@ from OCC.Core.TopAbs import TopAbs_SOLID
 from OCC.Core.TopoDS import topods
 from OCC.Core.BRepGProp import brepgprop
 from OCC.Core.GProp import GProp_GProps
+from OCC.Core.BRepClass3d import BRepClass3d_SolidClassifier
+from OCC.Core.TopAbs import TopAbs_IN
 
 from .io_mesh import Mesh
-from .fit import Plane, Cylinder, Cone, Sphere
+from .fit import Plane, Cylinder, Cone, Sphere, Torus
 
 
 def _plane_face(p: Plane, half: float):
@@ -62,11 +65,33 @@ def _sphere_face(s: Sphere):
     ).Face()
 
 
-def _centroid(solid) -> np.ndarray:
-    props = GProp_GProps()
-    brepgprop.VolumeProperties(solid, props)
-    c = props.CentreOfMass()
-    return np.array([c.X(), c.Y(), c.Z()])
+def _torus_face(t: Torus):
+    ax3 = gp_Ax3(gp_Pnt(*t.center), gp_Dir(*t.axis_dir))
+    surf = Geom_ToroidalSurface(ax3, t.major_radius, t.minor_radius)
+    return BRepBuilderAPI_MakeFace(
+        surf, 0.0, 2 * math.pi, 0.0, 2 * math.pi, 1e-6
+    ).Face()
+
+
+def _mesh_interior_samples(ref, mesh, n: int = 18, cap: int = 400) -> np.ndarray:
+    """Deterministic grid of points lying inside the mesh material."""
+    lo, hi = mesh.vertices.min(0), mesh.vertices.max(0)
+    axes = [np.linspace(lo[i], hi[i], n + 2)[1:-1] for i in range(3)]
+    gx, gy, gz = np.meshgrid(*axes, indexing="ij")
+    pts = np.column_stack([gx.ravel(), gy.ravel(), gz.ravel()])
+    pts = pts[ref.contains(pts)]
+    if len(pts) > cap:
+        pts = pts[:: len(pts) // cap + 1]
+    return pts
+
+
+def _contains_any(solid, points: np.ndarray) -> bool:
+    cls = BRepClass3d_SolidClassifier(solid)
+    for p in points:
+        cls.Perform(gp_Pnt(float(p[0]), float(p[1]), float(p[2])), 1e-7)
+        if cls.State() == TopAbs_IN:
+            return True
+    return False
 
 
 def build_solid(mesh: Mesh, labels: np.ndarray, primitives):
@@ -85,6 +110,8 @@ def build_solid(mesh: Mesh, labels: np.ndarray, primitives):
             faces.Append(_cone_face(prim, vmax))
         elif isinstance(prim, Sphere):
             faces.Append(_sphere_face(prim))
+        elif isinstance(prim, Torus):
+            faces.Append(_torus_face(prim))
         else:  # pragma: no cover
             raise TypeError(f"unsupported primitive: {type(prim)}")
 
@@ -95,24 +122,24 @@ def build_solid(mesh: Mesh, labels: np.ndarray, primitives):
     mv.SetAvoidInternalShapes(True)
     mv.Perform()
 
-    # Keep every cell whose interior is inside the original mesh; the part is
-    # their union. (Convex parts -> 1 cell; stepped/non-convex -> several;
-    # hole "plug" cells fall outside the mesh and are dropped.)
+    # Keep every cell that holds part material; the part is their union.
+    # (Convex -> 1 cell; stepped/non-convex -> several; hole "plug" cells hold
+    # no material and are dropped.) We test cells against interior sample points
+    # of the mesh rather than a cell centroid, which would fall in the hole of a
+    # non-convex cell (e.g. a torus).
     ref = trimesh.Trimesh(vertices=mesh.vertices, faces=mesh.faces, process=False)
-    cells, centroids = [], []
+    samples = _mesh_interior_samples(ref, mesh)
+    cells = []
     exp = TopExp_Explorer(mv.Shape(), TopAbs_SOLID)
     while exp.More():
-        solid = topods.Solid(exp.Current())
-        cells.append(solid)
-        centroids.append(_centroid(solid))
+        cells.append(topods.Solid(exp.Current()))
         exp.Next()
     if not cells:
         raise RuntimeError("MakerVolume produced no solid")
 
-    inside = ref.contains(np.array(centroids))
-    kept = [c for c, ins in zip(cells, inside) if ins]
+    kept = [c for c in cells if _contains_any(c, samples)]
     if not kept:
-        raise RuntimeError("no MakerVolume cell lies inside the mesh")
+        raise RuntimeError("no MakerVolume cell holds part material")
 
     fused = kept[0]
     for c in kept[1:]:

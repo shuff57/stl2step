@@ -1,9 +1,9 @@
 # reSHape
 
 Convert STL / 3MF triangle meshes of **mechanical / prismatic parts** into **STEP
-BREP solids with true analytic geometry** — real planes, cylinders, cones, and
-spheres with analytic edges (lines, circles), not faceted triangles wrapped as
-faces.
+BREP solids with true analytic geometry** — real planes, cylinders, cones,
+spheres, and tori with analytic edges (lines, circles), not faceted triangles
+wrapped as faces.
 
 This is a "Tier-3" converter: it performs surface reconstruction (feature
 recognition), scoped to the tractable prismatic case. See
@@ -27,8 +27,8 @@ watertight solid: **6 planes + 2 cylinders, 8 analytic-edge faces, 0 splines.**
 
 ## Scope (v1)
 
-- **Fits:** planes + cylinders + cones. Covers most machined faces, slots, bosses,
-  round holes, countersinks, and tapers.
+- **Fits:** planes + cylinders + cones + spheres + tori. Covers most machined
+  faces, slots, bosses, round holes, countersinks, tapers, ball ends, and rings.
 - **Fragmented faces** (one surface split by engraved text / chamfers / uneven
   tessellation) are merged back into one primitive before building.
 - **Non-convex parts** (steps, holes) are handled: surfaces are intersected into

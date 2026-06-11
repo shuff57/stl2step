@@ -21,6 +21,7 @@ from OCC.Core.BRepPrimAPI import (
     BRepPrimAPI_MakeCylinder,
     BRepPrimAPI_MakeCone,
     BRepPrimAPI_MakeSphere,
+    BRepPrimAPI_MakeTorus,
 )
 from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCC.Core.BRepMesh import BRepMesh_IncrementalMesh
@@ -73,6 +74,13 @@ def build_frustum():
 # Ball: a single spherical face. r=15 -> volume 4/3*pi*r^3 = 14137.17.
 def build_ball():
     return BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, 0), 15.0).Shape()
+
+
+# Donut: a single toroidal face. major R=30, minor r=8 ->
+# volume = 2*pi^2*R*r^2 = 37899.3.
+def build_torus():
+    axis = gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1))
+    return BRepPrimAPI_MakeTorus(axis, 30.0, 8.0).Shape()
 
 
 def write_stl(shape, path: Path, lin_deflection=0.05, ang_deflection=0.3):
@@ -149,6 +157,17 @@ def main():
         "expected_spheres": 1,
         "expected_radius": 15.0,
         "expected_volume": 14137.17,
+        "expected_solid": True,
+    }, indent=2))
+
+    torus = build_torus()
+    write_stl(torus, FIXTURES / "torus.stl")
+    write_step(torus, FIXTURES / "torus_truth.step")
+    (FIXTURES / "torus_truth.json").write_text(json.dumps({
+        "expected_tori": 1,
+        "expected_major_radius": 30.0,
+        "expected_minor_radius": 8.0,
+        "expected_volume": 37899.3,
         "expected_solid": True,
     }, indent=2))
 

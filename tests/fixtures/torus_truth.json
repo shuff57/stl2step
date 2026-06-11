@@ -1,0 +1,7 @@
+{
+  "expected_tori": 1,
+  "expected_major_radius": 30.0,
+  "expected_minor_radius": 8.0,
+  "expected_volume": 37899.3,
+  "expected_solid": true
+}

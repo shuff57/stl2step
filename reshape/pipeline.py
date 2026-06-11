@@ -8,7 +8,7 @@ from OCC.Core.TopAbs import TopAbs_FACE
 
 from .io_mesh import load_mesh
 from .segment import segment
-from .fit import fit_primitives, Plane, Cylinder, Cone
+from .fit import fit_primitives, Plane, Cylinder, Cone, Sphere, Torus
 from .merge import consolidate
 from .build import build_solid
 from .export import write_step
@@ -42,6 +42,8 @@ def convert(
         "planes": sum(isinstance(p, Plane) for p in merged),
         "cylinders": sum(isinstance(p, Cylinder) for p in merged),
         "cones": sum(isinstance(p, Cone) for p in merged),
+        "spheres": sum(isinstance(p, Sphere) for p in merged),
+        "tori": sum(isinstance(p, Torus) for p in merged),
         "faces": _count_faces(solid),
         "output": str(step_path),
     }

@@ -34,6 +34,8 @@ def main(argv=None) -> int:
     print(f"  planes    : {summary['planes']}")
     print(f"  cylinders : {summary['cylinders']}")
     print(f"  cones     : {summary['cones']}")
+    print(f"  spheres   : {summary['spheres']}")
+    print(f"  tori      : {summary['tori']}")
     print(f"  faces     : {summary['faces']}")
     return 0
 
