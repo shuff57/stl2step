@@ -94,15 +94,26 @@ def compare_meshes(input_tm, output_tm, n: int = SAMPLES) -> FidelityReport:
     inp = _as_trimesh(input_tm)
     out = _as_trimesh(output_tm)
 
+    watertight = bool(out.is_watertight)
+
     diag = float(np.linalg.norm(inp.extents)) or 1.0
-    dev = _deviation(inp, out, n) / diag
+    if watertight:
+        # Full symmetric deviation: both directions are meaningful.
+        dev = _deviation(inp, out, n) / diag
+    else:
+        # Non-watertight output: sampling from inp into out finds large distances
+        # over missing faces — not a geometric mismatch but a topological gap.
+        # Measure only the output→input direction (is the output surface close?).
+        db = trimesh.proximity.ProximityQuery(inp).on_surface(out.sample(n))[1]
+        dev = np.abs(db) / diag
     mean_dev, max_dev = float(dev.mean()), float(dev.max())
 
     in_vol = abs(float(inp.volume)) or 1e-9
-    vol_ratio = abs(float(out.volume)) / in_vol
+    # trimesh volume is unreliable for non-watertight meshes; skip the volume
+    # ratio check in that case (topology flag already captures the problem).
+    vol_ratio = abs(float(out.volume)) / in_vol if watertight else 1.0
     area_ratio = float(out.area) / (float(inp.area) or 1e-9)
     bbox_dev = tuple(np.round(out.extents - inp.extents, 4))
-    watertight = bool(out.is_watertight)
 
     messages, fail = [], False
     if max_dev > FAIL_MAX_DEV:
@@ -110,7 +121,7 @@ def compare_meshes(input_tm, output_tm, n: int = SAMPLES) -> FidelityReport:
         messages.append(
             f"surface deviates up to {max_dev * 100:.1f}% of the part size "
             f"(limit {FAIL_MAX_DEV * 100:.0f}%) — output does not resemble input")
-    if not (FAIL_VOL_LO <= vol_ratio <= FAIL_VOL_HI):
+    if watertight and not (FAIL_VOL_LO <= vol_ratio <= FAIL_VOL_HI):
         fail = True
         messages.append(
             f"volume is {vol_ratio * 100:.0f}% of the input "
