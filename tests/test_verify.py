@@ -6,7 +6,7 @@ import trimesh
 from OCC.Core.STEPControl import STEPControl_Reader
 from OCC.Core.IFSelect import IFSelect_RetDone
 
-from reshape.verify import step_to_mesh
+from reshape.verify import step_to_mesh, compare_meshes, FidelityReport
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -24,3 +24,14 @@ def test_step_to_mesh_tessellates_solid():
     assert isinstance(m, trimesh.Trimesh)
     assert len(m.faces) > 0
     assert np.all(np.isfinite(m.bounds))
+
+
+def test_identity_meshes_score_perfect():
+    box = trimesh.creation.box(extents=(20, 10, 5))
+    rep = compare_meshes(box, box, n=4000)
+    assert isinstance(rep, FidelityReport)
+    assert rep.verdict == "pass"
+    assert rep.score > 0.95
+    assert abs(rep.volume_ratio - 1.0) < 0.01
+    assert rep.max_dev < 0.01      # ~0 deviation, normalized
+    assert rep.watertight is True
