@@ -7,7 +7,6 @@ same name and a .step extension.
 from __future__ import annotations
 
 import threading
-import traceback
 from pathlib import Path
 
 from .pipeline import convert
@@ -64,13 +63,17 @@ def main() -> int:
             out_path, summary = convert_beside_original(path)
             write(
                 "  planes={planes}  cylinders={cylinders}  cones={cones}  "
-                "faces={faces}".format(**summary)
+                "spheres={spheres}  tori={tori}  faces={faces}".format(**summary)
             )
             write(f"✓ saved: {out_path}")
             status.set(f"Done — saved {out_path.name}")
-        except Exception:
-            write("✗ FAILED:\n" + traceback.format_exc())
-            status.set("Failed — see log.")
+        except Exception as e:
+            write(f"✗ Could not reconstruct {path.name}.")
+            write("  reSHape handles mechanical/prismatic parts (planes, "
+                  "cylinders, cones, spheres, tori).")
+            write("  Organic / freeform / scanned shapes are out of scope.")
+            write(f"  [detail: {type(e).__name__}: {e}]")
+            status.set("Could not reconstruct — see log.")
         finally:
             choose_btn.config(state="normal")
 

@@ -146,10 +146,15 @@ def build_solid(mesh: Mesh, labels: np.ndarray, primitives):
         fused = BRepAlgoAPI_Fuse(fused, c).Shape()
 
     # Merge coplanar / co-cylindrical faces and collinear edges left by the
-    # boolean so the result has the minimal analytic face set.
-    usd = ShapeUpgrade_UnifySameDomain(fused, True, True, True)
-    usd.Build()
-    result = usd.Shape()
+    # boolean so the result has the minimal analytic face set. On pathological
+    # inputs (e.g. organic meshes) this can fail; keep the un-unified fused
+    # solid rather than crashing.
+    try:
+        usd = ShapeUpgrade_UnifySameDomain(fused, True, True, True)
+        usd.Build()
+        result = usd.Shape()
+    except RuntimeError:
+        result = fused
 
     exp = TopExp_Explorer(result, TopAbs_SOLID)
     if exp.More():

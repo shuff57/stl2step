@@ -115,13 +115,41 @@ def consolidate(
         else:
             groups.append({"rep": prim, "regions": [r]})
 
+    # Protect the outermost plane in each normal direction from sliver-dropping:
+    # engraving recesses inward, so the true base face is the furthest-out plane
+    # even when engraving has shattered it into slivers.
+    cos_tol = np.cos(np.radians(angle_tol_deg))
+    plane_groups = [(gi, g) for gi, g in enumerate(groups)
+                    if isinstance(g["rep"], Plane)]
+    protected = set()
+    for gi, g in plane_groups:
+        ni = g["rep"].normal / np.linalg.norm(g["rep"].normal)
+        di = float(ni @ g["rep"].point)
+        is_outer, has_inner = True, False
+        for gj, h in plane_groups:
+            if gj == gi:
+                continue
+            nj = h["rep"].normal / np.linalg.norm(h["rep"].normal)
+            if float(ni @ nj) <= cos_tol:
+                continue  # not parallel
+            dj = float(ni @ h["rep"].point)
+            if dj > di + offset_tol:
+                is_outer = False
+                break
+            if dj < di - offset_tol:
+                has_inner = True
+        # protect only a furthest-out plane that has a recessed parallel plane
+        # behind it -- the engraving signature, not an isolated curved sliver.
+        if is_outer and has_inner:
+            protected.add(gi)
+
     total_tris = int(tri_counts.sum())
     out = []
     face_surface = np.full(labels.shape, -1, dtype=np.int64)
-    for g in groups:
+    for gi, g in enumerate(groups):
         region_ids = g["regions"]
         group_tris = int(sum(tri_counts[r] for r in region_ids))
-        if group_tris < max(1, min_fraction * total_tris):
+        if group_tris < max(1, min_fraction * total_tris) and gi not in protected:
             continue  # sliver: blend band or noise, no dominant surface
 
         face_mask = np.isin(labels, region_ids)

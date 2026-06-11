@@ -36,6 +36,10 @@ watertight solid: **6 planes + 2 cylinders, 8 analytic-edge faces, 0 splines.**
   exactly one larger face is treated as decorative engraving and stripped; the
   base face is extended to reconstruct the clean part. Real features are kept:
   through-holes and fillets/chamfers border two faces, step ledges are large.
+- **Base-face recovery.** When engraving shatters a face into slivers, the
+  furthest-out plane behind a recess is protected from sliver-dropping so the
+  base face is recovered. (A heavily engraved math block reconstructs to a clean
+  6-face box.) Step ledges are unaffected — they survive on size.
 - **Non-convex parts** (steps, holes) are handled: surfaces are intersected into
   cells and every cell whose interior lies inside the mesh is kept and fused, so
   the part can be the union of several cells.
