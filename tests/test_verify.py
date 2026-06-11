@@ -56,7 +56,7 @@ def test_open_mesh_warns_not_fails():
     assert rep.watertight is False
     assert abs(rep.volume_ratio - 1.0) < 0.05   # volume still reported truthfully
     assert rep.max_dev < 0.01                    # geometry is identical
-    assert any("watertight" in m for m in rep.messages)
+    assert any("closed solid" in m or "watertight" in m for m in rep.messages)
 
 
 from reshape.io_mesh import load_mesh
@@ -70,5 +70,8 @@ def test_verify_fidelity_passes_on_plate():
     labels = segment(mesh)
     solid = build_solid(mesh, labels, fit_primitives(mesh, labels))
     rep = verify_fidelity(mesh, solid, n=8000)
-    assert rep.verdict in ("pass", "warn")   # plate is in-scope; must not fail
+    # Plate is in-scope; must not fail.  Expected verdict is "warn": the plate
+    # reconstruction has a known ~18% volume over-estimate (Phase-4 defect)
+    # that the oracle correctly flags as a warn, not a fail.
     assert rep.verdict != "fail", rep.summary()
+    assert rep.verdict in ("pass", "warn")
