@@ -36,7 +36,7 @@ def main(argv=None) -> int:
         summary = convert(args.stl, out, feature_angle_deg=args.feature_angle,
                           tol=args.tol, on_fail=on_fail)
     except LowFidelityError as e:
-        print(f"{args.stl}: REFUSED — low fidelity", file=sys.stderr)
+        print(f"{args.stl}: REFUSED - low fidelity", file=sys.stderr)
         print(e.report.summary(), file=sys.stderr)
         return 1
 

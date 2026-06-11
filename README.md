@@ -20,11 +20,32 @@ STL mesh
   -> strip        remove engraving (small surfaces embedded in one face)
   -> build        feed analytic surfaces to OpenCASCADE MakerVolume ->
                   exact analytic-edge intersections -> watertight solid
+  -> verify       score the STEP against the input mesh (pass / warn / fail)
   -> export       write STEP (AP214)
 ```
 
 On the bundled test part (a plate with two through-holes) the output is a single
 watertight solid: **6 planes + 2 cylinders, 8 analytic-edge faces, 0 splines.**
+
+## Fidelity check (never silently lies)
+
+Every conversion is scored against the input mesh before the STEP is trusted.
+The oracle (`reshape/verify.py`) tessellates the built solid, measures the
+**symmetric surface deviation** (both directions, so a missing feature can't
+hide), the **volume ratio**, and **watertightness** (from `BRepCheck_Analyzer`,
+the authoritative BREP signal), then returns a `pass` / `warn` / `fail` verdict:
+
+- **fail** — surface deviates > 5% of the part size, or volume is wildly off
+  (< 50% or > 200%). The output does not resemble the input.
+- **warn** — close but imperfect: not a valid closed solid, mean deviation > 1%,
+  or volume off by more than 15%.
+- **pass** — faithful reconstruction.
+
+The CLI prints the report; `--strict` makes it **refuse to write** a failing STEP
+and exit non-zero. The desktop UI shows a green/amber/red banner plus a
+side-by-side render of input vs. output, so a bad conversion is impossible to
+miss. (Out-of-scope organic parts now surface as a clear `fail` instead of a
+silently wrong file.)
 
 ## Scope (v1)
 
@@ -71,6 +92,8 @@ next to the original file with the same name.
 ```bash
 reshape part.stl -o part.step
 # options: --feature-angle 25   --tol 0.5
+#          --strict   refuse to write (exit 1) if the fidelity check fails
+#          --report   print the fidelity report as JSON
 ```
 
 ## Develop / test

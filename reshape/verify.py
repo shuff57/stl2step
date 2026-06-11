@@ -133,7 +133,7 @@ def compare_meshes(input_tm, output_tm, n: int = SAMPLES,
         fail = True
         messages.append(
             f"surface deviates up to {max_dev * 100:.1f}% of part size "
-            f"(limit {FAIL_MAX_DEV * 100:.0f}%) — output does not resemble input")
+            f"(limit {FAIL_MAX_DEV * 100:.0f}%) - output does not resemble input")
     if not (FAIL_VOL_LO <= vol_ratio <= FAIL_VOL_HI):
         fail = True
         messages.append(
@@ -154,7 +154,7 @@ def compare_meshes(input_tm, output_tm, n: int = SAMPLES,
         if not (WARN_VOL_LO <= vol_ratio <= WARN_VOL_HI):
             verdict = "warn"
             messages.append(
-                f"volume is {vol_ratio * 100:.0f}% of input — possible inaccuracy")
+                f"volume is {vol_ratio * 100:.0f}% of input - possible inaccuracy")
 
     score = float(max(0.0, min(1.0, 1.0 - max_dev / FAIL_MAX_DEV)))
     return FidelityReport(verdict, score, vol_ratio, area_ratio, mean_dev,
