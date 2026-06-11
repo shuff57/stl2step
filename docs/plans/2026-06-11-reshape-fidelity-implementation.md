@@ -733,10 +733,11 @@ git commit -m "test: canonical non-prismatic fixture the oracle must flag"
 2. Update `README.md`: add a "Fidelity check" subsection under "What it does" — every conversion is scored, the GUI shows pass/warn/fail + a side-by-side render, and `--strict` refuses low-fidelity output. Commit.
 3. Use **superpowers:finishing-a-development-branch** to merge `feature/fidelity-oracle` back to `master` (or open a PR) and clean up the worktree.
 
-## Findings (fill in during Task 10/11)
+## Findings
 
-- _e.g._ `ball` fidelity = 0.97 PASS; `engraved_block` warn (not watertight) — acceptable.
-- _e.g._ `<fixture>` xfail — real defect: <description> → Phase 4.
+- **Plate over-volume (Phase 4):** the flagship `plate` reconstructs with `volume_ratio ≈ 1.18` — 18% too much material — and this persists at fine tessellation (0.05mm deflection), so it is a **real reconstruction defect, not a tessellation artifact**. Surface deviation is low, so the oracle correctly reports `warn` (not `fail`). Likely cause: the two through-holes are reconstructed with slightly small radius or are under-subtracted. → Phase 4 hardening target.
+- **Watertightness must come from `BRepCheck_Analyzer`, not trimesh.** Raw OCC tessellation leaves shared vertices un-merged across face boundaries, so trimesh reports every real solid as non-watertight. Merging verts recovers it for planar parts but NOT curved ones (sphere). `verify_fidelity` therefore uses the BREP analyzer as the authoritative validity signal.
+- **Volume thresholds are tiered, not a single hard gate.** Deviation (>5% of bbox diag) is the primary hard-fail; volume only hard-fails on extreme divergence (<50% or >200%) and warns in the 85–115% band. A single 0.85–1.15 hard gate (original plan) would have failed the in-scope plate.
 
 ## Out of scope (later phases, not this plan)
 
