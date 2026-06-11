@@ -33,6 +33,7 @@ def main(argv=None) -> int:
     print(f"  surfaces  : {summary['surfaces']}  (after merge)")
     print(f"  planes    : {summary['planes']}")
     print(f"  cylinders : {summary['cylinders']}")
+    print(f"  cones     : {summary['cones']}")
     print(f"  faces     : {summary['faces']}")
     return 0
 

@@ -1,0 +1,8 @@
+{
+  "expected_planes": 2,
+  "expected_cones": 1,
+  "expected_faces": 3,
+  "expected_half_angle_deg": 18.4349,
+  "expected_volume": 21991.1,
+  "expected_solid": true
+}

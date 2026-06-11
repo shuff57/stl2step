@@ -16,7 +16,7 @@ import math
 import numpy as np
 import trimesh
 from OCC.Core.gp import gp_Pnt, gp_Dir, gp_Pln, gp_Ax3
-from OCC.Core.Geom import Geom_CylindricalSurface
+from OCC.Core.Geom import Geom_CylindricalSurface, Geom_ConicalSurface
 from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeFace
 from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Fuse
 from OCC.Core.BOPAlgo import BOPAlgo_MakerVolume
@@ -29,7 +29,7 @@ from OCC.Core.BRepGProp import brepgprop
 from OCC.Core.GProp import GProp_GProps
 
 from .io_mesh import Mesh
-from .fit import Plane, Cylinder
+from .fit import Plane, Cylinder, Cone
 
 
 def _plane_face(p: Plane, half: float):
@@ -41,6 +41,13 @@ def _cylinder_face(c: Cylinder, half: float):
     ax3 = gp_Ax3(gp_Pnt(*c.axis_point), gp_Dir(*c.axis_dir))
     surf = Geom_CylindricalSurface(ax3, c.radius)
     return BRepBuilderAPI_MakeFace(surf, 0.0, 2 * math.pi, -half, half, 1e-6).Face()
+
+
+def _cone_face(c: Cone, vmax: float):
+    # Reference radius 0 at the apex; v runs along the slant from apex outward.
+    ax3 = gp_Ax3(gp_Pnt(*c.apex), gp_Dir(*c.axis_dir))
+    surf = Geom_ConicalSurface(ax3, c.half_angle, 0.0)
+    return BRepBuilderAPI_MakeFace(surf, 0.0, 2 * math.pi, 1e-3, vmax, 1e-6).Face()
 
 
 def _centroid(solid) -> np.ndarray:
@@ -60,6 +67,10 @@ def build_solid(mesh: Mesh, labels: np.ndarray, primitives):
             faces.Append(_plane_face(prim, half))
         elif isinstance(prim, Cylinder):
             faces.Append(_cylinder_face(prim, half))
+        elif isinstance(prim, Cone):
+            # extend the conical face past the farthest vertex from the apex
+            vmax = 1.3 * float(np.linalg.norm(mesh.vertices - prim.apex, axis=1).max())
+            faces.Append(_cone_face(prim, vmax))
         else:  # pragma: no cover
             raise TypeError(f"unsupported primitive: {type(prim)}")
 

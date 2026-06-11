@@ -16,7 +16,11 @@ import json
 from pathlib import Path
 
 from OCC.Core.gp import gp_Pnt, gp_Dir, gp_Ax2, gp_Vec
-from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+from OCC.Core.BRepPrimAPI import (
+    BRepPrimAPI_MakeBox,
+    BRepPrimAPI_MakeCylinder,
+    BRepPrimAPI_MakeCone,
+)
 from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCC.Core.BRepMesh import BRepMesh_IncrementalMesh
 from OCC.Core.StlAPI import StlAPI_Writer
@@ -55,6 +59,14 @@ def build_stepped():
 # into one face. Ground truth: 6 planes, volume 90*70*0.6 = 3780.
 def build_thin():
     return BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 90.0, 70.0, 0.6).Shape()
+
+
+# Frustum (truncated cone): conical side + top + bottom plane.
+# R=20, r=10, h=30 -> half-angle atan((20-10)/30)=18.43deg,
+# volume = pi*h*(R^2+R*r+r^2)/3 = pi*7000 = 21991.1.
+def build_frustum():
+    axis = gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1))
+    return BRepPrimAPI_MakeCone(axis, 20.0, 10.0, 30.0).Shape()
 
 
 def write_stl(shape, path: Path, lin_deflection=0.05, ang_deflection=0.3):
@@ -109,6 +121,18 @@ def main():
         "expected_cylinders": 0,
         "expected_faces": 6,
         "expected_volume": 3780.0,
+        "expected_solid": True,
+    }, indent=2))
+
+    frustum = build_frustum()
+    write_stl(frustum, FIXTURES / "frustum.stl")
+    write_step(frustum, FIXTURES / "frustum_truth.step")
+    (FIXTURES / "frustum_truth.json").write_text(json.dumps({
+        "expected_planes": 2,
+        "expected_cones": 1,
+        "expected_faces": 3,
+        "expected_half_angle_deg": 18.4349,
+        "expected_volume": 21991.1,
         "expected_solid": True,
     }, indent=2))
 

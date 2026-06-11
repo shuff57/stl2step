@@ -12,7 +12,7 @@ from __future__ import annotations
 import numpy as np
 
 from .io_mesh import Mesh
-from .fit import Plane, Cylinder, _fit_plane, _fit_cylinder
+from .fit import Plane, Cylinder, Cone, _fit_plane, _fit_cylinder, _fit_cone
 
 
 def _plane_match(a: Plane, b: Plane, angle_tol, offset_tol) -> bool:
@@ -34,6 +34,14 @@ def _cylinder_match(a: Cylinder, b: Cylinder, angle_tol, offset_tol, radius_tol)
     w = b.axis_point - a.axis_point
     perp = w - (w @ ua) * ua
     return float(np.linalg.norm(perp)) < offset_tol
+
+
+def _cone_match(a: Cone, b: Cone, angle_tol, offset_tol) -> bool:
+    if float(a.axis_dir @ b.axis_dir) < np.cos(np.radians(angle_tol)):
+        return False
+    if abs(a.half_angle - b.half_angle) > np.radians(2 * angle_tol):
+        return False
+    return float(np.linalg.norm(a.apex - b.apex)) < offset_tol
 
 
 def consolidate(
@@ -71,6 +79,10 @@ def consolidate(
                 if _cylinder_match(rep, prim, angle_tol_deg, offset_tol, radius_tol):
                     g["regions"].append(r)
                     break
+            elif isinstance(prim, Cone) and isinstance(rep, Cone):
+                if _cone_match(rep, prim, angle_tol_deg, offset_tol):
+                    g["regions"].append(r)
+                    break
         else:
             groups.append({"rep": prim, "regions": [r]})
 
@@ -91,8 +103,10 @@ def consolidate(
             mean_n = mesh.face_normals[face_mask].mean(axis=0)
             if float(prim.normal @ mean_n) < 0:
                 prim.normal = -prim.normal
-        else:
+        elif isinstance(g["rep"], Cylinder):
             prim, _ = _fit_cylinder(pts, mesh.face_normals[face_mask])
+        else:
+            prim, _ = _fit_cone(pts, mesh.face_normals[face_mask])
         out.append(prim)
 
     return out

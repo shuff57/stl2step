@@ -1,8 +1,8 @@
 # stl2step
 
 Convert STL triangle meshes of **mechanical / prismatic parts** into **STEP BREP
-solids with true analytic geometry** — real planes and cylinders with analytic
-edges (lines, circles), not faceted triangles wrapped as faces.
+solids with true analytic geometry** — real planes, cylinders, and cones with
+analytic edges (lines, circles), not faceted triangles wrapped as faces.
 
 This is a "Tier-3" converter: it performs surface reconstruction (feature
 recognition), scoped to the tractable prismatic case. See
@@ -14,7 +14,8 @@ recognition), scoped to the tractable prismatic case. See
 STL mesh
   -> preprocess   merge verts, per-face normals, adjacency
   -> segment      region-grow triangles across smooth edges -> one region/surface
-  -> fit          RANSAC plane / cylinder per region (+ scipy refine)
+  -> fit          plane / cylinder / cone per region (+ scipy refine)
+  -> merge        regroup fragmented same-surface regions into one primitive
   -> build        feed analytic surfaces to OpenCASCADE MakerVolume ->
                   exact analytic-edge intersections -> watertight solid
   -> export       write STEP (AP214)
@@ -25,12 +26,15 @@ watertight solid: **6 planes + 2 cylinders, 8 analytic-edge faces, 0 splines.**
 
 ## Scope (v1)
 
-- **Fits:** planes + cylinders. Covers most machined faces, slots, bosses, round holes.
+- **Fits:** planes + cylinders + cones. Covers most machined faces, slots, bosses,
+  round holes, countersinks, and tapers.
+- **Fragmented faces** (one surface split by engraved text / chamfers / uneven
+  tessellation) are merged back into one primitive before building.
 - **Non-convex parts** (steps, holes) are handled: surfaces are intersected into
   cells and every cell whose interior lies inside the mesh is kept and fused, so
   the part can be the union of several cells.
-- **Not yet:** cones, spheres, tori (next), fillets/chamfers (deferred), organic
-  freeform surfaces (out of scope).
+- **Not yet:** spheres, tori, fillets/chamfers (deferred), organic freeform
+  surfaces (out of scope).
 - **Known edge:** because each planar surface is currently extended across the
   whole part, deep one-sided pockets whose extended plane would clip unrelated
   geometry can still mis-cell. Per-region face bounding is the next hardening step.
@@ -56,8 +60,8 @@ stl2step part.stl -o part.step
 ## Develop / test
 
 ```bash
-python tests/make_fixtures.py   # (re)generate ground-truth parts (plate + stepped)
-pytest -q                       # 23 tests, one suite per pipeline stage
+python tests/make_fixtures.py   # (re)generate ground-truth parts
+pytest -q                       # 33 tests, one suite per pipeline stage
 ```
 
 Tests assert against *known* ground truth (we build the BREP, mesh it, then

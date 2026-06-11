@@ -31,6 +31,13 @@ class Cylinder:
     radius: float
 
 
+@dataclass
+class Cone:
+    apex: np.ndarray      # cone apex (3,)
+    axis_dir: np.ndarray  # unit axis, oriented toward increasing radius (3,)
+    half_angle: float     # radians
+
+
 def _region_vertex_ids(mesh: Mesh, faces_mask: np.ndarray) -> np.ndarray:
     return np.unique(mesh.faces[faces_mask].reshape(-1))
 
@@ -101,6 +108,32 @@ def _refine_cylinder(points, axis, axis_point, r) -> Cylinder:
     return Cylinder(axis_point=ap, axis_dir=d, radius=float(rr))
 
 
+def _fit_cone(points: np.ndarray, normals: np.ndarray) -> tuple[Cone, float]:
+    # A cone's surface normals make a constant angle with the axis, so (like a
+    # cylinder) the axis is the least-variance direction of the normals.
+    _, _, vt = np.linalg.svd(normals - normals.mean(axis=0), full_matrices=False)
+    axis = vt[-1]
+    axis = axis / np.linalg.norm(axis)
+
+    # Radius grows linearly along the axis; fit rho = slope * t + intercept and
+    # read the apex (rho = 0) and half-angle (atan slope) off the line.
+    x0 = points.mean(axis=0)
+    t = (points - x0) @ axis
+    radial = (points - x0) - np.outer(t, axis)
+    rho = np.linalg.norm(radial, axis=1)
+
+    A = np.column_stack([t, np.ones_like(t)])
+    slope, intercept = np.linalg.lstsq(A, rho, rcond=None)[0]
+    if slope < 0:                      # orient axis toward increasing radius
+        axis, t, slope, intercept = -axis, -t, -slope, intercept
+    half_angle = float(np.arctan(abs(slope)))
+    t_apex = -intercept / slope
+    apex = x0 + t_apex * axis
+
+    resid = (rho - (t - t_apex) * slope) * np.cos(half_angle)
+    return Cone(apex=apex, axis_dir=axis, half_angle=half_angle), float(np.abs(resid).max())
+
+
 def fit_primitives(mesh: Mesh, labels: np.ndarray, tol: float | None = None):
     if tol is None:
         diag = np.linalg.norm(mesh.vertices.max(0) - mesh.vertices.min(0))
@@ -120,6 +153,10 @@ def fit_primitives(mesh: Mesh, labels: np.ndarray, tol: float | None = None):
                 plane.normal = -plane.normal
             prims.append(plane)
         else:
-            cyl, _ = _fit_cylinder(pts, mesh.face_normals[mask])
-            prims.append(cyl)
+            cyl, cresid = _fit_cylinder(pts, mesh.face_normals[mask])
+            if cresid <= tol:
+                prims.append(cyl)
+            else:
+                cone, _ = _fit_cone(pts, mesh.face_normals[mask])
+                prims.append(cone)
     return prims
