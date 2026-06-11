@@ -12,7 +12,10 @@ from __future__ import annotations
 import numpy as np
 
 from .io_mesh import Mesh
-from .fit import Plane, Cylinder, Cone, _fit_plane, _fit_cylinder, _fit_cone
+from .fit import (
+    Plane, Cylinder, Cone, Sphere,
+    _fit_plane, _fit_cylinder, _fit_cone, _fit_sphere,
+)
 
 
 def _plane_match(a: Plane, b: Plane, angle_tol, offset_tol) -> bool:
@@ -42,6 +45,11 @@ def _cone_match(a: Cone, b: Cone, angle_tol, offset_tol) -> bool:
     if abs(a.half_angle - b.half_angle) > np.radians(2 * angle_tol):
         return False
     return float(np.linalg.norm(a.apex - b.apex)) < offset_tol
+
+
+def _sphere_match(a: Sphere, b: Sphere, offset_tol, radius_tol) -> bool:
+    return (abs(a.radius - b.radius) < radius_tol
+            and float(np.linalg.norm(a.center - b.center)) < offset_tol)
 
 
 def consolidate(
@@ -83,6 +91,10 @@ def consolidate(
                 if _cone_match(rep, prim, angle_tol_deg, offset_tol):
                     g["regions"].append(r)
                     break
+            elif isinstance(prim, Sphere) and isinstance(rep, Sphere):
+                if _sphere_match(rep, prim, offset_tol, radius_tol):
+                    g["regions"].append(r)
+                    break
         else:
             groups.append({"rep": prim, "regions": [r]})
 
@@ -105,8 +117,10 @@ def consolidate(
                 prim.normal = -prim.normal
         elif isinstance(g["rep"], Cylinder):
             prim, _ = _fit_cylinder(pts, mesh.face_normals[face_mask])
-        else:
+        elif isinstance(g["rep"], Cone):
             prim, _ = _fit_cone(pts, mesh.face_normals[face_mask])
+        else:
+            prim, _ = _fit_sphere(pts)
         out.append(prim)
 
     return out

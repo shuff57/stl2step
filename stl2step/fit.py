@@ -38,6 +38,12 @@ class Cone:
     half_angle: float     # radians
 
 
+@dataclass
+class Sphere:
+    center: np.ndarray
+    radius: float
+
+
 def _region_vertex_ids(mesh: Mesh, faces_mask: np.ndarray) -> np.ndarray:
     return np.unique(mesh.faces[faces_mask].reshape(-1))
 
@@ -126,12 +132,25 @@ def _fit_cone(points: np.ndarray, normals: np.ndarray) -> tuple[Cone, float]:
     slope, intercept = np.linalg.lstsq(A, rho, rcond=None)[0]
     if slope < 0:                      # orient axis toward increasing radius
         axis, t, slope, intercept = -axis, -t, -slope, intercept
+    if abs(slope) < 1e-6:              # ~constant radius -> a cylinder, not a cone
+        return Cone(apex=x0, axis_dir=axis, half_angle=0.0), float("inf")
     half_angle = float(np.arctan(abs(slope)))
     t_apex = -intercept / slope
     apex = x0 + t_apex * axis
 
     resid = (rho - (t - t_apex) * slope) * np.cos(half_angle)
     return Cone(apex=apex, axis_dir=axis, half_angle=half_angle), float(np.abs(resid).max())
+
+
+def _fit_sphere(points: np.ndarray) -> tuple[Sphere, float]:
+    # algebraic fit: x^2+y^2+z^2 = 2cx x + 2cy y + 2cz z + g, g = r^2 - |c|^2
+    A = np.column_stack([2 * points, np.ones(len(points))])
+    b = np.sum(points ** 2, axis=1)
+    sol = np.linalg.lstsq(A, b, rcond=None)[0]
+    c = sol[:3]
+    r = float(np.sqrt(max(sol[3] + c @ c, 0.0)))
+    resid = np.linalg.norm(points - c, axis=1) - r
+    return Sphere(center=c, radius=r), float(np.abs(resid).max())
 
 
 def fit_primitives(mesh: Mesh, labels: np.ndarray, tol: float | None = None):
@@ -153,10 +172,21 @@ def fit_primitives(mesh: Mesh, labels: np.ndarray, tol: float | None = None):
                 plane.normal = -plane.normal
             prims.append(plane)
         else:
-            cyl, cresid = _fit_cylinder(pts, mesh.face_normals[mask])
-            if cresid <= tol:
+            # Prefer the simplest curved primitive that fits within tol
+            # (a cylinder is a degenerate cone, a sphere a degenerate ..., so
+            # plain min-residual would over-promote complex types on ties).
+            nrm = mesh.face_normals[mask]
+            cyl, cr = _fit_cylinder(pts, nrm)
+            cone, cnr = _fit_cone(pts, nrm)
+            sph, sr = _fit_sphere(pts)
+            if cr <= tol:
                 prims.append(cyl)
-            else:
-                cone, _ = _fit_cone(pts, mesh.face_normals[mask])
+            elif cnr <= tol:
                 prims.append(cone)
+            elif sr <= tol:
+                prims.append(sph)
+            else:
+                prim, _ = min([(cyl, cr), (cone, cnr), (sph, sr)],
+                              key=lambda t: t[1])
+                prims.append(prim)
     return prims

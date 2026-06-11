@@ -20,6 +20,7 @@ from OCC.Core.BRepPrimAPI import (
     BRepPrimAPI_MakeBox,
     BRepPrimAPI_MakeCylinder,
     BRepPrimAPI_MakeCone,
+    BRepPrimAPI_MakeSphere,
 )
 from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCC.Core.BRepMesh import BRepMesh_IncrementalMesh
@@ -67,6 +68,11 @@ def build_thin():
 def build_frustum():
     axis = gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1))
     return BRepPrimAPI_MakeCone(axis, 20.0, 10.0, 30.0).Shape()
+
+
+# Ball: a single spherical face. r=15 -> volume 4/3*pi*r^3 = 14137.17.
+def build_ball():
+    return BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, 0), 15.0).Shape()
 
 
 def write_stl(shape, path: Path, lin_deflection=0.05, ang_deflection=0.3):
@@ -133,6 +139,16 @@ def main():
         "expected_faces": 3,
         "expected_half_angle_deg": 18.4349,
         "expected_volume": 21991.1,
+        "expected_solid": True,
+    }, indent=2))
+
+    ball = build_ball()
+    write_stl(ball, FIXTURES / "ball.stl")
+    write_step(ball, FIXTURES / "ball_truth.step")
+    (FIXTURES / "ball_truth.json").write_text(json.dumps({
+        "expected_spheres": 1,
+        "expected_radius": 15.0,
+        "expected_volume": 14137.17,
         "expected_solid": True,
     }, indent=2))
 
