@@ -2,12 +2,32 @@
 import shutil
 from pathlib import Path
 
+import trimesh
 from OCC.Core.STEPControl import STEPControl_Reader
 from OCC.Core.IFSelect import IFSelect_RetDone
 
-from reshape.gui import convert_beside_original
+from reshape.gui import convert_beside_original, verdict_banner
+from reshape.verify import FidelityReport
 
 FIXTURE = Path(__file__).parent / "fixtures" / "plate.stl"
+
+
+def test_verdict_banner_colors():
+    for verdict, color in [("pass", "green"), ("warn", "orange"), ("fail", "red")]:
+        rep = FidelityReport(verdict, 1.0, 1.0, 1.0, 0.0, 0.0, (0, 0, 0), True, [])
+        text, col = verdict_banner(rep)
+        assert verdict.upper() in text.upper()
+        assert col == color
+
+
+def test_render_comparison_writes_png(tmp_path):
+    from reshape.render import render_comparison
+    a = trimesh.creation.box(extents=(20, 10, 5))
+    b = trimesh.creation.box(extents=(20, 10, 5))
+    out_path = tmp_path / "comparison.png"
+    render_comparison(a, b, out_path)
+    assert out_path.exists()
+    assert out_path.stat().st_size > 0
 
 
 def test_writes_step_next_to_input(tmp_path):
