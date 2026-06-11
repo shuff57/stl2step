@@ -6,7 +6,7 @@ import trimesh
 from OCC.Core.STEPControl import STEPControl_Reader
 from OCC.Core.IFSelect import IFSelect_RetDone
 
-from reshape.verify import step_to_mesh, compare_meshes, FidelityReport
+from reshape.verify import step_to_mesh, compare_meshes, FidelityReport, verify_fidelity
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -54,3 +54,18 @@ def test_open_mesh_warns_not_fails():
     assert rep.verdict == "warn"
     assert rep.watertight is False
     assert any("watertight" in m for m in rep.messages)
+
+
+from reshape.io_mesh import load_mesh
+from reshape.segment import segment
+from reshape.fit import fit_primitives
+from reshape.build import build_solid
+
+
+def test_verify_fidelity_passes_on_plate():
+    mesh = load_mesh(FIX / "plate.stl")
+    labels = segment(mesh)
+    solid = build_solid(mesh, labels, fit_primitives(mesh, labels))
+    rep = verify_fidelity(mesh, solid, n=8000)
+    assert rep.verdict in ("pass", "warn")   # plate is in-scope; must not fail
+    assert rep.verdict != "fail", rep.summary()
