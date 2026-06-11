@@ -13,6 +13,7 @@ from .merge import consolidate
 from .engraving import strip_engraving
 from .build import build_solid
 from .export import write_step
+from .verify import verify_fidelity, apply_fail_policy
 
 
 def _count_faces(shape) -> int:
@@ -28,6 +29,8 @@ def convert(
     step_path: str | Path,
     feature_angle_deg: float = 25.0,
     tol: float | None = None,
+    verify: bool = True,
+    on_fail: str = "warn",
 ) -> dict:
     """Convert an STL mesh to a STEP solid. Returns a summary dict."""
     mesh = load_mesh(stl_path)
@@ -38,6 +41,10 @@ def convert(
     )
     merged = strip_engraving(mesh, merged, face_surface)
     solid = build_solid(mesh, labels, merged)
+
+    report = verify_fidelity(mesh, solid) if verify else None
+    if report is not None:
+        apply_fail_policy(report, on_fail)   # raises here if on_fail='raise'
     write_step(solid, step_path)
 
     return {
@@ -50,4 +57,5 @@ def convert(
         "tori": sum(isinstance(p, Torus) for p in merged),
         "faces": _count_faces(solid),
         "output": str(step_path),
+        "fidelity": report,
     }

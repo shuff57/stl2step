@@ -20,6 +20,16 @@ def _count(shape, typ):
     return n
 
 
+def test_convert_attaches_fidelity_report(tmp_path):
+    from reshape.verify import FidelityReport
+    out = tmp_path / "plate.step"
+    summary = convert(FIXTURE, out)
+    assert out.exists()
+    rep = summary["fidelity"]
+    assert isinstance(rep, FidelityReport)
+    assert rep.verdict != "fail"
+
+
 def test_convert_writes_valid_step(tmp_path):
     out = tmp_path / "plate.step"
     result = convert(FIXTURE, out)
