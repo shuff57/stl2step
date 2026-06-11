@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from stl2step.io_mesh import load_mesh
+from reshape.io_mesh import load_mesh
 
 FIXTURE = Path(__file__).parent / "fixtures" / "plate.stl"
 

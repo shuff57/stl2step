@@ -7,7 +7,7 @@ from OCC.Core.TopExp import TopExp_Explorer
 from OCC.Core.TopAbs import TopAbs_FACE, TopAbs_SOLID
 from OCC.Core.BRepCheck import BRepCheck_Analyzer
 
-from stl2step.pipeline import convert
+from reshape.pipeline import convert
 
 FIXTURE = Path(__file__).parent / "fixtures" / "plate.stl"
 

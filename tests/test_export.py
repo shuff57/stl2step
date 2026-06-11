@@ -6,11 +6,11 @@ from OCC.Core.IFSelect import IFSelect_RetDone
 from OCC.Core.TopExp import TopExp_Explorer
 from OCC.Core.TopAbs import TopAbs_FACE, TopAbs_SOLID
 
-from stl2step.io_mesh import load_mesh
-from stl2step.segment import segment
-from stl2step.fit import fit_primitives
-from stl2step.build import build_solid
-from stl2step.export import write_step
+from reshape.io_mesh import load_mesh
+from reshape.segment import segment
+from reshape.fit import fit_primitives
+from reshape.build import build_solid
+from reshape.export import write_step
 
 FIXTURE = Path(__file__).parent / "fixtures" / "plate.stl"
 

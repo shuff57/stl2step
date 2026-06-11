@@ -1,1 +1,1 @@
-# Makes the project root importable so `import stl2step` works under pytest.
+# Makes the project root importable so `import reshape` works under pytest.

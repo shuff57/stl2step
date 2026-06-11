@@ -1,4 +1,4 @@
-"""Command-line entry point: stl2step part.stl -o part.step"""
+"""Command-line entry point: reshape part.stl -o part.step"""
 from __future__ import annotations
 
 import argparse
@@ -10,9 +10,9 @@ from .pipeline import convert
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
-        prog="stl2step",
-        description="Convert an STL mesh of a mechanical part to a STEP BREP "
-        "solid with analytic planes and cylinders.",
+        prog="reshape",
+        description="reSHape: reconstruct a STEP BREP solid with analytic "
+        "geometry (planes, cylinders, cones, spheres) from an STL/3MF mesh.",
     )
     ap.add_argument("stl", type=Path, help="input STL file")
     ap.add_argument("-o", "--out", type=Path, help="output STEP file "

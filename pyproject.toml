@@ -3,18 +3,18 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "stl2step"
+name = "reSHape"
 version = "0.1.0"
-description = "Tier-3 STL -> STEP converter for mechanical parts (analytic planes + cylinders)"
+description = "reSHape: reconstruct STEP solids with analytic geometry (planes, cylinders, cones, spheres) from STL/3MF meshes of mechanical parts"
 requires-python = ">=3.10"
 # Runtime deps (pythonocc-core, trimesh, numpy, scipy) come from the conda env;
 # they are not all pip-installable, so they are intentionally not pinned here.
 
 [project.scripts]
-stl2step = "stl2step.cli:main"
+reshape = "reshape.cli:main"
 
 [project.gui-scripts]
-stl2step-gui = "stl2step.gui:main"
+reshape-gui = "reshape.gui:main"
 
 [tool.setuptools]
-packages = ["stl2step"]
+packages = ["reshape"]

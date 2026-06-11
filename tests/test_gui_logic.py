@@ -5,7 +5,7 @@ from pathlib import Path
 from OCC.Core.STEPControl import STEPControl_Reader
 from OCC.Core.IFSelect import IFSelect_RetDone
 
-from stl2step.gui import convert_beside_original
+from reshape.gui import convert_beside_original
 
 FIXTURE = Path(__file__).parent / "fixtures" / "plate.stl"
 

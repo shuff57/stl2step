@@ -8,9 +8,9 @@ from pathlib import Path
 
 import numpy as np
 
-from stl2step.io_mesh import load_mesh
-from stl2step.segment import segment
-from stl2step.fit import fit_primitives, Plane, Cylinder
+from reshape.io_mesh import load_mesh
+from reshape.segment import segment
+from reshape.fit import fit_primitives, Plane, Cylinder
 
 FIXTURE = Path(__file__).parent / "fixtures" / "plate.stl"
 

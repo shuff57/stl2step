@@ -1,8 +1,9 @@
-# stl2step
+# reSHape
 
-Convert STL triangle meshes of **mechanical / prismatic parts** into **STEP BREP
-solids with true analytic geometry** — real planes, cylinders, and cones with
-analytic edges (lines, circles), not faceted triangles wrapped as faces.
+Convert STL / 3MF triangle meshes of **mechanical / prismatic parts** into **STEP
+BREP solids with true analytic geometry** — real planes, cylinders, cones, and
+spheres with analytic edges (lines, circles), not faceted triangles wrapped as
+faces.
 
 This is a "Tier-3" converter: it performs surface reconstruction (feature
 recognition), scoped to the tractable prismatic case. See
@@ -44,22 +45,22 @@ watertight solid: **6 planes + 2 cylinders, 8 analytic-edge faces, 0 splines.**
 `pythonocc-core` requires conda:
 
 ```bash
-conda create -n stl2step -c conda-forge python=3.11 \
-    pythonocc-core=7.8.1 trimesh numpy scipy pytest -y
-conda activate stl2step
+conda create -n reshape -c conda-forge python=3.11 \
+    pythonocc-core=7.8.1 trimesh numpy scipy pytest lxml -y
+conda activate reshape
 pip install -e .
 ```
 
 ## Usage
 
 **Desktop UI** (simplest): double-click `run_gui.bat` (Windows), or run
-`stl2step-gui`. Click **Choose part…**, pick an STL/3MF, and the STEP is written
+`reshape-gui`. Click **Choose part…**, pick an STL/3MF, and the STEP is written
 next to the original file with the same name.
 
 **Command line:**
 
 ```bash
-stl2step part.stl -o part.step
+reshape part.stl -o part.step
 # options: --feature-angle 25   --tol 0.5
 ```
 

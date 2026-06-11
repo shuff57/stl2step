@@ -17,11 +17,11 @@ from OCC.Core.BRepCheck import BRepCheck_Analyzer
 from OCC.Core.GProp import GProp_GProps
 from OCC.Core.BRepGProp import brepgprop
 
-from stl2step.io_mesh import load_mesh
-from stl2step.segment import segment
-from stl2step.fit import fit_primitives, Plane
-from stl2step.merge import consolidate
-from stl2step.build import build_solid
+from reshape.io_mesh import load_mesh
+from reshape.segment import segment
+from reshape.fit import fit_primitives, Plane
+from reshape.merge import consolidate
+from reshape.build import build_solid
 
 FIXTURE = Path(__file__).parent / "fixtures" / "thin.stl"
 

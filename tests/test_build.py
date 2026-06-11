@@ -13,10 +13,10 @@ from OCC.Core.BRepCheck import BRepCheck_Analyzer
 from OCC.Core.ShapeAnalysis import ShapeAnalysis_Shell
 from OCC.Core.TopoDS import topods
 
-from stl2step.io_mesh import load_mesh
-from stl2step.segment import segment
-from stl2step.fit import fit_primitives
-from stl2step.build import build_solid
+from reshape.io_mesh import load_mesh
+from reshape.segment import segment
+from reshape.fit import fit_primitives
+from reshape.build import build_solid
 
 FIXTURE = Path(__file__).parent / "fixtures" / "plate.stl"
 
