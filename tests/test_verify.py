@@ -59,6 +59,33 @@ def test_open_mesh_warns_not_fails():
     assert any("closed solid" in m or "watertight" in m for m in rep.messages)
 
 
+import warnings
+import pytest
+from reshape.verify import LowFidelityError, apply_fail_policy
+
+
+def _fail_report():
+    return FidelityReport("fail", 0.1, 0.4, 0.5, 0.2, 0.4, (1, 1, 1),
+                          False, ["bad"])
+
+
+def test_policy_raise_on_fail():
+    with pytest.raises(LowFidelityError):
+        apply_fail_policy(_fail_report(), on_fail="raise")
+
+
+def test_policy_warn_on_fail():
+    with pytest.warns(UserWarning):
+        apply_fail_policy(_fail_report(), on_fail="warn")
+
+
+def test_policy_pass_is_silent():
+    ok = FidelityReport("pass", 1.0, 1.0, 1.0, 0.0, 0.0, (0, 0, 0), True, [])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        apply_fail_policy(ok, on_fail="raise")   # must NOT raise on a pass
+
+
 from reshape.io_mesh import load_mesh
 from reshape.segment import segment
 from reshape.fit import fit_primitives

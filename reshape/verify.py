@@ -173,3 +173,24 @@ def verify_fidelity(input_mesh, solid, n: int = SAMPLES) -> FidelityReport:
     valid = BRepCheck_Analyzer(solid).IsValid()
     return compare_meshes(_as_trimesh(input_mesh), step_to_mesh(solid), n,
                           solid_valid=valid)
+
+
+class LowFidelityError(RuntimeError):
+    """Raised when reconstruction fidelity is unacceptable and on_fail='raise'."""
+
+    def __init__(self, report: "FidelityReport"):
+        self.report = report
+        super().__init__(report.summary())
+
+
+def apply_fail_policy(report: "FidelityReport", on_fail: str = "warn") -> None:
+    """Enforce the fidelity verdict. on_fail in {'raise','warn','ignore'}."""
+    if report.verdict != "fail":
+        return
+    if on_fail == "raise":
+        raise LowFidelityError(report)
+    if on_fail == "warn":
+        import warnings
+        warnings.warn(f"reSHape low-fidelity output:\n{report.summary()}",
+                      stacklevel=2)
+    # "ignore": do nothing
