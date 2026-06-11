@@ -47,7 +47,7 @@ def main() -> int:
 
     root = tk.Tk()
     root.title("STL → STEP  (analytic reconstruction)")
-    root.geometry("640x440")
+    root.geometry("720x860")
 
     top = tk.Frame(root, padx=12, pady=12)
     top.pack(fill="x")
@@ -59,7 +59,8 @@ def main() -> int:
     ).pack(anchor="w")
 
     status = tk.StringVar(value="Ready.")
-    log = scrolledtext.ScrolledText(root, height=16, font=("Consolas", 9))
+    img_holder: dict = {}
+    log = scrolledtext.ScrolledText(root, height=12, font=("Consolas", 9))
     log.pack(fill="both", expand=True, padx=12, pady=(0, 8))
 
     def write(line: str) -> None:
@@ -67,64 +68,83 @@ def main() -> int:
         log.see("end")
         root.update_idletasks()
 
+    def _render_png(path: Path, out_path: Path):
+        """Heavy work (worker thread): tessellate input + STEP, save side-by-side PNG."""
+        import tempfile
+        from .io_mesh import load_mesh
+        from .verify import step_to_mesh
+        from .render import render_comparison
+        from OCC.Core.STEPControl import STEPControl_Reader
+        from OCC.Core.IFSelect import IFSelect_RetDone
+        reader = STEPControl_Reader()
+        if reader.ReadFile(str(out_path)) != IFSelect_RetDone:
+            return None
+        reader.TransferRoots()
+        out_mesh = step_to_mesh(reader.OneShape())
+        in_mesh = load_mesh(path)
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
+            png_path = f.name
+        render_comparison(in_mesh, out_mesh, png_path, labels=("INPUT", "STEP output"))
+        return png_path
+
+    def _show_result(out_path, summary, png_path) -> None:
+        """All UI mutation (main thread only — Tk is not thread-safe)."""
+        write(
+            "  planes={planes}  cylinders={cylinders}  cones={cones}  "
+            "spheres={spheres}  tori={tori}  faces={faces}".format(**summary)
+        )
+        write(f"✓ saved: {out_path}")
+
+        rep = summary.get("fidelity")
+        if rep is not None:
+            for line in rep.summary().splitlines():
+                write(line)
+            banner, color = verdict_banner(rep)
+            status.set(banner)
+            status_label.config(fg=color)
+        else:
+            status.set(f"Done — saved {out_path.name}")
+            status_label.config(fg="black")
+
+        if png_path:
+            try:
+                from PIL import Image, ImageTk
+                im = Image.open(png_path)
+                w, h = im.size
+                scale = min(1.0, 660 / w)
+                if scale < 1.0:
+                    im = im.resize((int(w * scale), int(h * scale)))
+                photo = ImageTk.PhotoImage(im)
+                img_label.config(image=photo)
+                img_holder["img"] = photo   # keep a live reference
+            except Exception as e:
+                write(f"  [preview unavailable: {type(e).__name__}: {e}]")
+
+    def _show_error(path: Path, msg: str) -> None:
+        write(f"✗ Could not reconstruct {path.name}.")
+        write("  reSHape handles mechanical/prismatic parts (planes, "
+              "cylinders, cones, spheres, tori).")
+        write("  Organic / freeform / scanned shapes are out of scope.")
+        write(f"  [detail: {msg}]")
+        status.set("Could not reconstruct — see log.")
+        status_label.config(fg="red")
+
     def run(path: Path) -> None:
         try:
-            status.set(f"Converting {path.name} …")
-            write(f"\n→ {path}")
+            root.after(0, lambda: (status.set(f"Converting {path.name} …"),
+                                   status_label.config(fg="black"),
+                                   write(f"\n→ {path}")))
             out_path, summary = convert_beside_original(path)
-            write(
-                "  planes={planes}  cylinders={cylinders}  cones={cones}  "
-                "spheres={spheres}  tori={tori}  faces={faces}".format(**summary)
-            )
-            write(f"✓ saved: {out_path}")
-
-            rep = summary.get("fidelity")
-            if rep is not None:
-                for line in rep.summary().splitlines():
-                    write(line)
-                banner, color = verdict_banner(rep)
-                status.set(banner)
-                status_label.config(fg=color)
-            else:
-                status.set(f"Done — saved {out_path.name}")
-
-            # Render side-by-side comparison image (best-effort; never breaks conversion)
             try:
-                import tempfile
-                from .io_mesh import load_mesh
-                from .verify import step_to_mesh
-                from .render import render_comparison
-                from OCC.Core.STEPControl import STEPControl_Reader
-                from OCC.Core.IFSelect import IFSelect_RetDone
-                reader = STEPControl_Reader()
-                if reader.ReadFile(str(out_path)) == IFSelect_RetDone:
-                    reader.TransferRoots()
-                    out_mesh = step_to_mesh(reader.OneShape())
-                    in_mesh = load_mesh(path)
-                    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-                        png_path = f.name
-                    render_comparison(in_mesh, out_mesh, png_path,
-                                      labels=("INPUT", "STEP output"))
-                    try:
-                        import tkinter as tk
-                        img = tk.PhotoImage(file=png_path)
-                        img_label = tk.Label(root, image=img)
-                        img_label.image = img   # keep reference
-                        img_label.pack(padx=12, pady=4)
-                    except Exception:
-                        pass  # PhotoImage may fail on some systems
+                png_path = _render_png(path, out_path)
             except Exception:
-                pass  # never let a render failure break the conversion result
-
+                png_path = None   # a render failure must never hide the result
+            root.after(0, lambda: _show_result(out_path, summary, png_path))
         except Exception as e:
-            write(f"✗ Could not reconstruct {path.name}.")
-            write("  reSHape handles mechanical/prismatic parts (planes, "
-                  "cylinders, cones, spheres, tori).")
-            write("  Organic / freeform / scanned shapes are out of scope.")
-            write(f"  [detail: {type(e).__name__}: {e}]")
-            status.set("Could not reconstruct — see log.")
+            msg = f"{type(e).__name__}: {e}"
+            root.after(0, lambda: _show_error(path, msg))
         finally:
-            choose_btn.config(state="normal")
+            root.after(0, lambda: choose_btn.config(state="normal"))
 
     def choose() -> None:
         paths = filedialog.askopenfilenames(
@@ -146,8 +166,11 @@ def main() -> int:
     choose_btn.pack(side="left")
 
     status_label = tk.Label(root, textvariable=status, anchor="w", relief="sunken",
-                            padx=8)
+                            padx=8, font=("Segoe UI", 10, "bold"))
     status_label.pack(fill="x", side="bottom")
+
+    img_label = tk.Label(root)            # reused each run (input-vs-output preview)
+    img_label.pack(side="bottom", pady=(0, 4))
 
     root.mainloop()
     return 0
