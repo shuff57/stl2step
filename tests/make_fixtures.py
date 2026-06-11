@@ -17,7 +17,7 @@ from pathlib import Path
 
 from OCC.Core.gp import gp_Pnt, gp_Dir, gp_Ax2, gp_Vec
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
-from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut
+from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCC.Core.BRepMesh import BRepMesh_IncrementalMesh
 from OCC.Core.StlAPI import StlAPI_Writer
 from OCC.Core.STEPControl import STEPControl_Writer, STEPControl_AsIs
@@ -38,6 +38,16 @@ def build_plate():
         cyl = BRepPrimAPI_MakeCylinder(axis, HOLE_R, LZ + 2.0).Shape()
         solid = BRepAlgoAPI_Cut(solid, cyl).Shape()
     return solid
+
+
+# Stepped block (non-convex / prismatic): a big base with a smaller box on top.
+# This is the part the single-cell build cannot handle -- the solid is the UNION
+# of several MakerVolume cells, not one. Ground truth: 8 planar faces, 0
+# cylinders, volume = 40*30*10 + 20*30*10 = 18000.
+def build_stepped():
+    base = BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 40.0, 30.0, 10.0).Shape()
+    upper = BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 10.0), 20.0, 30.0, 10.0).Shape()
+    return BRepAlgoAPI_Fuse(base, upper).Shape()
 
 
 def write_stl(shape, path: Path, lin_deflection=0.05, ang_deflection=0.3):
@@ -68,10 +78,23 @@ def write_truth(path: Path):
 
 def main():
     FIXTURES.mkdir(parents=True, exist_ok=True)
-    shape = build_plate()
-    write_stl(shape, FIXTURES / "plate.stl")
-    write_step(shape, FIXTURES / "plate_truth.step")
+
+    plate = build_plate()
+    write_stl(plate, FIXTURES / "plate.stl")
+    write_step(plate, FIXTURES / "plate_truth.step")
     write_truth(FIXTURES / "plate_truth.json")
+
+    stepped = build_stepped()
+    write_stl(stepped, FIXTURES / "stepped.stl")
+    write_step(stepped, FIXTURES / "stepped_truth.step")
+    (FIXTURES / "stepped_truth.json").write_text(json.dumps({
+        "expected_planes": 8,
+        "expected_cylinders": 0,
+        "expected_faces": 8,
+        "expected_volume": 18000.0,
+        "expected_solid": True,
+    }, indent=2))
+
     print(f"wrote fixtures to {FIXTURES}")
 
 

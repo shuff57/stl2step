@@ -14,10 +14,13 @@ from __future__ import annotations
 import math
 
 import numpy as np
+import trimesh
 from OCC.Core.gp import gp_Pnt, gp_Dir, gp_Pln, gp_Ax3
 from OCC.Core.Geom import Geom_CylindricalSurface
 from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Fuse
 from OCC.Core.BOPAlgo import BOPAlgo_MakerVolume
+from OCC.Core.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCC.Core.TopTools import TopTools_ListOfShape
 from OCC.Core.TopExp import TopExp_Explorer
 from OCC.Core.TopAbs import TopAbs_SOLID
@@ -27,12 +30,6 @@ from OCC.Core.GProp import GProp_GProps
 
 from .io_mesh import Mesh
 from .fit import Plane, Cylinder
-
-
-def _mesh_volume(mesh: Mesh) -> float:
-    v = mesh.vertices[mesh.faces]               # (F,3,3)
-    cross = np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0])
-    return abs(float(np.sum(np.einsum("ij,ij->i", v[:, 0], cross)) / 6.0))
 
 
 def _plane_face(p: Plane, half: float):
@@ -46,10 +43,11 @@ def _cylinder_face(c: Cylinder, half: float):
     return BRepBuilderAPI_MakeFace(surf, 0.0, 2 * math.pi, -half, half, 1e-6).Face()
 
 
-def _solid_volume(solid) -> float:
+def _centroid(solid) -> np.ndarray:
     props = GProp_GProps()
     brepgprop.VolumeProperties(solid, props)
-    return abs(props.Mass())
+    c = props.CentreOfMass()
+    return np.array([c.X(), c.Y(), c.Z()])
 
 
 def build_solid(mesh: Mesh, labels: np.ndarray, primitives):
@@ -65,23 +63,43 @@ def build_solid(mesh: Mesh, labels: np.ndarray, primitives):
         else:  # pragma: no cover
             raise TypeError(f"unsupported primitive: {type(prim)}")
 
+    # MakerVolume intersects all surfaces and partitions space into cells.
     mv = BOPAlgo_MakerVolume()
     mv.SetArguments(faces)
     mv.SetIntersect(True)
     mv.SetAvoidInternalShapes(True)
     mv.Perform()
-    result = mv.Shape()
 
-    target = _mesh_volume(mesh)
-    best, best_err = None, None
-    exp = TopExp_Explorer(result, TopAbs_SOLID)
+    # Keep every cell whose interior is inside the original mesh; the part is
+    # their union. (Convex parts -> 1 cell; stepped/non-convex -> several;
+    # hole "plug" cells fall outside the mesh and are dropped.)
+    ref = trimesh.Trimesh(vertices=mesh.vertices, faces=mesh.faces, process=False)
+    cells, centroids = [], []
+    exp = TopExp_Explorer(mv.Shape(), TopAbs_SOLID)
     while exp.More():
         solid = topods.Solid(exp.Current())
-        err = abs(_solid_volume(solid) - target)
-        if best_err is None or err < best_err:
-            best, best_err = solid, err
+        cells.append(solid)
+        centroids.append(_centroid(solid))
         exp.Next()
-
-    if best is None:
+    if not cells:
         raise RuntimeError("MakerVolume produced no solid")
-    return best
+
+    inside = ref.contains(np.array(centroids))
+    kept = [c for c, ins in zip(cells, inside) if ins]
+    if not kept:
+        raise RuntimeError("no MakerVolume cell lies inside the mesh")
+
+    fused = kept[0]
+    for c in kept[1:]:
+        fused = BRepAlgoAPI_Fuse(fused, c).Shape()
+
+    # Merge coplanar / co-cylindrical faces and collinear edges left by the
+    # boolean so the result has the minimal analytic face set.
+    usd = ShapeUpgrade_UnifySameDomain(fused, True, True, True)
+    usd.Build()
+    result = usd.Shape()
+
+    exp = TopExp_Explorer(result, TopAbs_SOLID)
+    if exp.More():
+        return topods.Solid(exp.Current())
+    return result

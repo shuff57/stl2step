@@ -26,10 +26,14 @@ watertight solid: **6 planes + 2 cylinders, 8 analytic-edge faces, 0 splines.**
 ## Scope (v1)
 
 - **Fits:** planes + cylinders. Covers most machined faces, slots, bosses, round holes.
+- **Non-convex parts** (steps, holes) are handled: surfaces are intersected into
+  cells and every cell whose interior lies inside the mesh is kept and fused, so
+  the part can be the union of several cells.
 - **Not yet:** cones, spheres, tori (next), fillets/chamfers (deferred), organic
   freeform surfaces (out of scope).
-- Planar faces are sized to the part bounding box, so v1 is strongest on convex /
-  simple prismatic parts; deep pockets and steps are future work.
+- **Known edge:** because each planar surface is currently extended across the
+  whole part, deep one-sided pockets whose extended plane would clip unrelated
+  geometry can still mis-cell. Per-region face bounding is the next hardening step.
 
 ## Install
 
@@ -52,8 +56,8 @@ stl2step part.stl -o part.step
 ## Develop / test
 
 ```bash
-python tests/make_fixtures.py   # (re)generate the ground-truth plate
-pytest -q                       # 19 tests, one suite per pipeline stage
+python tests/make_fixtures.py   # (re)generate ground-truth parts (plate + stepped)
+pytest -q                       # 23 tests, one suite per pipeline stage
 ```
 
 Tests assert against *known* ground truth (we build the BREP, mesh it, then
