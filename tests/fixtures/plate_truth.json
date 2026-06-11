@@ -1,0 +1,32 @@
+{
+  "dims": {
+    "lx": 40.0,
+    "ly": 30.0,
+    "lz": 10.0
+  },
+  "hole_radius": 4.0,
+  "holes": [
+    {
+      "x": 10.0,
+      "y": 15.0,
+      "axis": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "x": 30.0,
+      "y": 15.0,
+      "axis": [
+        0,
+        0,
+        1
+      ]
+    }
+  ],
+  "expected_planes": 6,
+  "expected_cylinders": 2,
+  "expected_faces": 8,
+  "expected_solid": true
+}

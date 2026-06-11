@@ -1,0 +1,79 @@
+"""Generate ground-truth test parts.
+
+We build the BREP ourselves with OpenCASCADE, so the correct answer is known
+exactly. The plate is a rectangular block with two through-holes:
+
+    6 planar faces + 2 cylindrical faces = 8 faces, 1 closed solid.
+
+Outputs (next to this file, in fixtures/):
+    plate.stl          -- meshed input for the converter
+    plate_truth.step   -- original BREP, kept for diffing
+    plate_truth.json   -- machine-readable ground truth for tests
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from OCC.Core.gp import gp_Pnt, gp_Dir, gp_Ax2, gp_Vec
+from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut
+from OCC.Core.BRepMesh import BRepMesh_IncrementalMesh
+from OCC.Core.StlAPI import StlAPI_Writer
+from OCC.Core.STEPControl import STEPControl_Writer, STEPControl_AsIs
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+# Plate dimensions (mm) and hole geometry -- this IS the ground truth.
+LX, LY, LZ = 40.0, 30.0, 10.0
+HOLE_R = 4.0
+HOLES = [(10.0, 15.0), (30.0, 15.0)]  # (x, y) centers, axes along +Z
+
+
+def build_plate():
+    solid = BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), LX, LY, LZ).Shape()
+    for cx, cy in HOLES:
+        axis = gp_Ax2(gp_Pnt(cx, cy, -1.0), gp_Dir(0, 0, 1))
+        # over-tall cylinder so the cut is a clean through-hole
+        cyl = BRepPrimAPI_MakeCylinder(axis, HOLE_R, LZ + 2.0).Shape()
+        solid = BRepAlgoAPI_Cut(solid, cyl).Shape()
+    return solid
+
+
+def write_stl(shape, path: Path, lin_deflection=0.05, ang_deflection=0.3):
+    BRepMesh_IncrementalMesh(shape, lin_deflection, False, ang_deflection, True)
+    writer = StlAPI_Writer()
+    writer.SetASCIIMode(False)  # binary STL
+    writer.Write(shape, str(path))
+
+
+def write_step(shape, path: Path):
+    w = STEPControl_Writer()
+    w.Transfer(shape, STEPControl_AsIs)
+    w.Write(str(path))
+
+
+def write_truth(path: Path):
+    truth = {
+        "dims": {"lx": LX, "ly": LY, "lz": LZ},
+        "hole_radius": HOLE_R,
+        "holes": [{"x": x, "y": y, "axis": [0, 0, 1]} for x, y in HOLES],
+        "expected_planes": 6,
+        "expected_cylinders": 2,
+        "expected_faces": 8,
+        "expected_solid": True,
+    }
+    path.write_text(json.dumps(truth, indent=2))
+
+
+def main():
+    FIXTURES.mkdir(parents=True, exist_ok=True)
+    shape = build_plate()
+    write_stl(shape, FIXTURES / "plate.stl")
+    write_step(shape, FIXTURES / "plate_truth.step")
+    write_truth(FIXTURES / "plate_truth.json")
+    print(f"wrote fixtures to {FIXTURES}")
+
+
+if __name__ == "__main__":
+    main()
