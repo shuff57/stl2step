@@ -20,12 +20,20 @@ SUPPORTED = [
 def verdict_banner(report):
     """Map a FidelityReport to (banner_text, tk_color)."""
     text = {
-        "pass": "PASS — output matches the input",
-        "warn": "WARN — output mostly matches (see details)",
-        "fail": "FAIL — output does NOT match the input",
+        "pass": "PASS - output matches the input",
+        "warn": "WARN - output mostly matches (see details)",
+        "fail": "FAIL - output does NOT match the input",
     }[report.verdict]
     color = {"pass": "green", "warn": "orange", "fail": "red"}[report.verdict]
     return f"[{report.verdict.upper()}] {text}", color
+
+
+def method_banner(method):
+    """Banner for a non-analytic method, or None when analytic was used."""
+    if method == "mesh-fallback":
+        return ("[MESH FALLBACK] faithful tessellated STEP "
+                "(analytic reconstruction failed)", "#1565c0")
+    return None
 
 
 def convert_beside_original(part_path) -> tuple[Path, dict]:
@@ -103,8 +111,15 @@ def main() -> int:
             status.set(banner)
             status_label.config(fg=color)
         else:
-            status.set(f"Done — saved {out_path.name}")
+            status.set(f"Done - saved {out_path.name}")
             status_label.config(fg="black")
+
+        mb = method_banner(summary.get("method"))
+        if mb is not None:
+            text, color = mb
+            status.set(text)
+            status_label.config(fg=color)
+            write(text)
 
         if png_path:
             try:

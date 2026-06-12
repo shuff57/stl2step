@@ -46,3 +46,15 @@ def test_writes_step_next_to_input(tmp_path):
 
     reader = STEPControl_Reader()
     assert reader.ReadFile(str(out_path)) == IFSelect_RetDone
+
+
+def test_method_banner_mesh_fallback():
+    from reshape.gui import method_banner
+    text, color = method_banner("mesh-fallback")
+    assert "fallback" in text.lower()
+    assert color == "#1565c0"   # blue
+
+
+def test_method_banner_analytic_is_none():
+    from reshape.gui import method_banner
+    assert method_banner("analytic") is None
