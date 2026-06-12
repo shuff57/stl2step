@@ -28,12 +28,24 @@ def test_inscope_part_reconstructs_faithfully(name):
 
 
 def test_oracle_flags_nonprismatic_part(tmp_path):
-    """The twisted prism must NOT silently pass: either the build refuses,
-    or the oracle returns a fail verdict."""
+    """The twisted prism must NOT silently pass as analytic: either the build
+    refuses, the oracle returns a fail verdict, or the pipeline correctly routes
+    to the mesh-fallback (analytic reconstruction was rejected)."""
     from reshape.pipeline import convert
     out = tmp_path / "twisted.step"
     try:
         summary = convert(FIX / "twisted.stl", out, on_fail="ignore")
     except Exception:
         return                       # pipeline refused to build -> acceptable
+    # mesh-fallback means analytic was correctly rejected; that is acceptable
+    if summary.get("method") == "mesh-fallback":
+        return
     assert summary["fidelity"].verdict == "fail", summary["fidelity"].summary()
+
+
+@pytest.mark.parametrize("name", ["plate", "stepped", "frustum"])
+def test_inscope_parts_do_not_use_fallback(tmp_path, name):
+    from reshape.pipeline import convert
+    out = tmp_path / f"{name}.step"
+    summary = convert(FIX / f"{name}.stl", out)
+    assert summary["method"] == "analytic", summary.get("method")
