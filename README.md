@@ -47,6 +47,18 @@ side-by-side render of input vs. output, so a bad conversion is impossible to
 miss. (Out-of-scope organic parts now surface as a clear `fail` instead of a
 silently wrong file.)
 
+### Mesh-wrap fallback
+
+When analytic reconstruction fails (bad verdict or a build exception), reSHape
+automatically writes a **faithful tessellated STEP** built directly from the
+input mesh via OCC sewing. The output geometry is triangulated, not analytic, but
+it precisely matches the input surface. The CLI reports `method: mesh-fallback`
+and the desktop UI shows a blue `[MESH FALLBACK]` banner.
+
+Use `--no-fallback` to disable this behaviour and get a hard refusal (exit 1)
+instead. Analytic-first logic is unchanged: in-scope prismatic parts always go
+through the full reconstruction pipeline; the fallback only activates on failure.
+
 ## Scope (v1)
 
 - **Fits:** planes + cylinders + cones + spheres + tori. Covers most machined
