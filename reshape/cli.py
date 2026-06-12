@@ -24,6 +24,9 @@ def main(argv=None) -> int:
                     help="fitting tolerance (default: 1%% of bbox diagonal)")
     ap.add_argument("--strict", action="store_true",
                     help="exit non-zero and refuse to write if fidelity fails")
+    ap.add_argument("--no-fallback", action="store_true",
+                    help="do not fall back to a tessellated STEP; refuse "
+                    "(exit 1) if analytic reconstruction fails")
     ap.add_argument("--report", action="store_true",
                     help="print the full fidelity report as JSON")
     args = ap.parse_args(argv)
@@ -34,10 +37,14 @@ def main(argv=None) -> int:
     on_fail = "raise" if args.strict else "warn"
     try:
         summary = convert(args.stl, out, feature_angle_deg=args.feature_angle,
-                          tol=args.tol, on_fail=on_fail)
+                          tol=args.tol, on_fail=on_fail,
+                          fallback=not args.no_fallback)
     except LowFidelityError as e:
         print(f"{args.stl}: REFUSED - low fidelity", file=sys.stderr)
         print(e.report.summary(), file=sys.stderr)
+        return 1
+    except Exception as e:
+        print(f"{args.stl}: REFUSED - {type(e).__name__}: {e}", file=sys.stderr)
         return 1
 
     print(f"{args.stl} -> {summary['output']}")
@@ -49,6 +56,9 @@ def main(argv=None) -> int:
     print(f"  spheres   : {summary['spheres']}")
     print(f"  tori      : {summary['tori']}")
     print(f"  faces     : {summary['faces']}")
+    print(f"  method    : {summary['method']}")
+    if summary["method"] == "mesh-fallback":
+        print("  (analytic reconstruction failed; wrote a faithful tessellated STEP)")
 
     rep = summary["fidelity"]
     if rep is not None:
