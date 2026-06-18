@@ -28,10 +28,14 @@ GZL, GZP, GZU = 3.9 - T / 2, 6.2 - T / 2, 7.8 - T / 2   # groove lower / peak / 
 BORE_PROFILE = [(0, -ZB), (BORE, -ZB), (BORE, GZL), (GROOVE_R, GZP), (BORE_TOP, GZU),
                 (BORE_TOP, ZB), (0, ZB)]
 HOLE_R, CB_R, CB_DEPTH, HX, HY = 2.54, 5.14, 1.7, 66.0, 66.0
-# Bayonet RECEIVING NOTCHES: 4 @ 0/90/180/270 deg, cut the bore (r72) out to r75 over the full
-# thickness (measured: 4-fold bore deviations at these angles). The bezel lugs pass straight
-# through these slots, then a quarter-turn seats them in the Ø149 groove channel.
-NOTCH_R_IN, NOTCH_R_OUT, NOTCH_W = 70.0, 75.0, 15.0
+# Bayonet RECEIVING NOTCHES: 4 @ 0/90/180/270 deg. NOT full-height boxes — measured (notch_depth.py):
+# the source notch is full depth (r75) only in the UPPER region z6..top, then RAMPS back to the bore
+# (r72) by z4, and is SOLID below z4. The old full-height box over-cut the bottom (the ~3.3mm red
+# ring @z0). Model = a revolved-arc cutter whose (r,z) profile ramps: r71 @z4 -> r75 @z6 -> r75 @top.
+NOTCH_R_IN, NOTCH_R_OUT, NOTCH_ARC = 71.0, 75.0, 15.0   # embed 1mm in bore; arc width (deg)
+NOTCH_RAMP_Z, NOTCH_FULL_Z = 4.0 - T / 2, 6.0 - T / 2   # ramp start / full-depth start (origin frame)
+NOTCH_PROFILE = [(NOTCH_R_IN, NOTCH_RAMP_Z), (NOTCH_R_IN, T / 2 + 1), (NOTCH_R_OUT, T / 2 + 1),
+                 (NOTCH_R_OUT, NOTCH_FULL_Z)]            # closed via the slanted ramp edge back to start
 
 with BuildPart() as flange:
     Box(L, W, T)                                          # centered at origin
@@ -52,11 +56,17 @@ with BuildPart() as flange:
     stage(flange.part, "stage3_holes.step")                         # STAGE 3: + corner holes
 
 part = flange.part
-# 4 bayonet receiving notches at 0/90/180/270 deg (radial slots cut bore -> groove, full height)
+# 4 bayonet receiving notches @ 0/90/180/270 deg: a RAMPED slot (revolve the (r,z) profile through
+# NOTCH_ARC so it follows the bore), centered on each angle, cut from the flange.
+with BuildPart() as ncut:
+    with BuildSketch(Plane.XZ):
+        with BuildLine():
+            Polyline(*NOTCH_PROFILE, close=True)
+        make_face()
+    revolve(axis=Axis.Z, revolution_arc=NOTCH_ARC)
+notch0 = Rotation(0, 0, -NOTCH_ARC / 2) * ncut.part.solids()[0]     # center the arc on 0deg
 for k in range(4):
-    notch = Rotation(0, 0, k * 90) * Pos((NOTCH_R_IN + NOTCH_R_OUT) / 2, 0, 0) * \
-            Box(NOTCH_R_OUT - NOTCH_R_IN, NOTCH_W, T + 2)
-    part = part.cut(notch)
+    part = part.cut(Rotation(0, 0, k * 90) * notch0)
 stage(part, "stage4_final.step")                                    # STAGE 4: + notches (final)
 print(f"[flange] is_valid={part.is_valid}  volume={part.volume:.0f}  faces={len(part.faces())}")
 
