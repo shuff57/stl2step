@@ -28,18 +28,19 @@ def _center(m):
     return m
 
 
-def centered_source(name):
-    m = trimesh.load(os.path.join(HERE, f"source_{name}.stl"))
+def centered_mesh(rel):
+    m = trimesh.load(os.path.join(HERE, rel))
     if isinstance(m, trimesh.Scene):
         m = m.dump(concatenate=True)
-    return _center(m)
+    return _center(m)        # canonical frame: XY centre at origin, base at z=0
 
 
-def rebuild(name):
-    m = trimesh.load(os.path.join(HERE, f"outputs_{name}", "assembly.stl"))
-    if isinstance(m, trimesh.Scene):
-        m = m.dump(concatenate=True)
-    return _center(m)        # rebuild flange is z-centred; align base->0 like the source
+# part -> (source mesh, rebuild mesh). "recon" = the AUTO-GENERATED reverse_engineer.py output.
+PARTS = {
+    "bezel":  ("source_bezel.stl",  os.path.join("outputs_bezel", "assembly.stl")),
+    "flange": ("source_flange.stl", os.path.join("outputs_flange", "assembly.stl")),
+    "recon":  ("source_bezel.stl",  os.path.join("outputs_reb", "reb.stl")),
+}
 
 
 def best_phase_deg(src, reb):
@@ -84,7 +85,7 @@ def heat_colors(d, tol):
 
 
 def process(name):
-    src = centered_source(name); reb = rebuild(name)
+    src = centered_mesh(PARTS[name][0]); reb = centered_mesh(PARTS[name][1])
     phase = best_phase_deg(src, reb)
     reb.apply_transform(trimesh.transformations.rotation_matrix(np.radians(phase), [0, 0, 1]))
 
