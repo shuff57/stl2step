@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def load_centered(path):
     m = trimesh.load(path, force="mesh")
     # bore-axis center (reject the centroid bias from tabs/text)
-    p, _ = trimesh.sample.sample_surface(m, 200000); c0 = m.centroid
+    p, _ = trimesh.sample.sample_surface(m, 200000, seed=0); c0 = m.centroid
     z = p[:, 2]; r = np.hypot(p[:, 0] - c0[0], p[:, 1] - c0[1])
     s = (z >= 20) & (z < 50) & (r >= 60) & (r < 68)
     x, y = p[s, 0], p[s, 1]; A = np.c_[2 * x, 2 * y, np.ones(len(x))]; b = x * x + y * y
@@ -22,7 +22,7 @@ def load_centered(path):
 
 
 def feats(m):
-    p, _ = trimesh.sample.sample_surface(m, 900000)
+    p, _ = trimesh.sample.sample_surface(m, 900000, seed=0)
     z = p[:, 2]; r = np.hypot(p[:, 0], p[:, 1]); a = np.degrees(np.arctan2(p[:, 1], p[:, 0])) % 360
     bb = m.bounds
 
@@ -56,13 +56,20 @@ def feats(m):
     for i in range(nb):
         b2 = s & (a >= i*360/nb) & (a < (i+1)*360/nb)
         if b2.sum() > 2: pr[i] = np.percentile(r[b2], 92)
-    base = np.nanmedian(pr); peaks = [i for i in range(nb)
-        if pr[i] > base + 0.8 and pr[i] >= pr[(i-1) % nb] and pr[i] >= pr[(i+1) % nb]]
-    # cluster adjacent
-    clusters = 0; prev = -9
-    for i in sorted(peaks):
-        if i - prev > 3: clusters += 1
-        prev = i
+    # count lugs as contiguous angular RUNS above threshold spanning >=2 bins (rejects 1-bin scan
+    # noise spikes that made the count flip 4<->5 between runs); circular, split at a sub-threshold bin
+    base = np.nanmedian(pr); above = np.nan_to_num(pr, nan=base) > base + 0.8
+    clusters = 0
+    if above.all():
+        clusters = 1
+    elif above.any():
+        rolled = np.roll(above, -int(np.argmin(above))); runlen = 0
+        for v in rolled:
+            if v: runlen += 1
+            else:
+                if runlen >= 2: clusters += 1
+                runlen = 0
+        if runlen >= 2: clusters += 1
     lug_peak = float(np.nanmax(pr)) if np.isfinite(pr).any() else np.nan
 
     return {

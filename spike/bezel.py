@@ -9,7 +9,7 @@ z17..53, lip to z56.9, bore r64. Thread crest r71.5 root r65.5 pitch 11.8 LEFT-h
 """
 from build123d import (
     Axis, BuildLine, BuildPart, BuildSketch, Mode, Plane, Polygon, Polyline, Pos,
-    Rotation, extrude, make_face, revolve, export_step, export_stl,
+    Rotation, extrude, fillet, make_face, revolve, export_step, export_stl,
 )
 from bd_warehouse.thread import Thread
 from cad_khana.mechanism.assembly import Assembly
@@ -22,8 +22,8 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs_bezel") 
 os.makedirs(OUT, exist_ok=True)
 def stage(p, fname): export_step(p, os.path.join(OUT, fname))
 
-BORE, ROOT, CREST = 64.0, 65.5, 71.5
-PITCH = float(os.environ.get("BEZEL_PITCH", "11.8"))       # source crest spacing ~11.7 (rate -30.7deg/mm)
+BORE, ROOT, CREST = 64.0, 65.5, 71.3       # crest 71.3 = source measured (was 71.5, ran +0.25 high)
+PITCH = float(os.environ.get("BEZEL_PITCH", "11.75"))     # source crest spacing 11.746 (was 11.8 -> drift)
 H = 56.9
 # --- BODY MERIDIAN, revolved 360deg about Z (the body is a TURNED part, not a primitive stack) ---
 # Measured from source_bezel.stl (outer p90 / wall root / bore p50 per z): rim cone r71.5@z0 ->
@@ -49,11 +49,10 @@ END_FIN = os.environ.get("BEZEL_END_FIN", "fade")          # fade|raw|square (pe
 # tangentially. Modeled as a TRIANGULAR PRISM: a triangle in the (radial, z) plane (inner edge
 # buried, apex at the peak) extruded tangentially. Apex z is asymmetric (gentle rise, steeper fall).
 TAB_IN_R   = float(os.environ.get("BEZEL_TAB_IN_R",   "70.0"))   # buried inner edge (< rim radius)
-TAB_PEAK_R = float(os.environ.get("BEZEL_TAB_PEAK_R", "74.6"))   # apex (outermost) radius
+TAB_PEAK_R = float(os.environ.get("BEZEL_TAB_PEAK_R", "77.1"))   # apex pre-fillet; ~74.65 after 1.1 round
 TAB_Z0     = float(os.environ.get("BEZEL_TAB_Z0",     "3.5"))    # ramp start z
 TAB_ZAPEX  = float(os.environ.get("BEZEL_TAB_ZAPEX",  "6.0"))    # apex z
 TAB_Z1     = float(os.environ.get("BEZEL_TAB_Z1",     "8.0"))    # ramp end z
-TAB_LEN    = float(os.environ.get("BEZEL_TAB_LEN",    "8.0"))    # tangential length
 # Thread start-phase RELATIVE TO the tabs. The tabs are fixed at 0/90/180/270; the helix start
 # angle is a real measured DOF the rigid parity gate can't recover (rotating the whole part moves
 # both tabs and thread together). MEASURED ~26deg: the source thread starts 26deg off the tabs, so
@@ -71,8 +70,11 @@ body = bodyB.part.solids()[0]        # single Solid (so .fuse returns a Shape, n
 stage(body, "stage1_body.step")                                               # STAGE 1: body only
 
 _fins = END_FIN.split(",") if "," in END_FIN else (END_FIN, END_FIN)
-APEX_W = float(os.environ.get("BEZEL_APEX_W", "2.0"))      # crest (outer) tooth width, axial
-ROOT_W = float(os.environ.get("BEZEL_ROOT_W", "6.0"))      # root (inner) tooth width, axial
+# Tooth widths MEASURED from the unwrapped source tooth (measure_tooth.py): the source tooth is a
+# near-symmetric trapezoid, root width ~8.0 (valley ~3.8), crest flat ~1.5 — WIDER than the old
+# 6.0/2.0 (which left the flanks too steep). bd_warehouse's symmetric trapezoid matches once widened.
+APEX_W = float(os.environ.get("BEZEL_APEX_W", "1.5"))      # crest (outer) tooth width, axial
+ROOT_W = float(os.environ.get("BEZEL_ROOT_W", "8.0"))      # root (inner) tooth width, axial
 # Embed the thread root 0.5mm INSIDE the wall (root_radius < WALL_R): the visible valley is then the
 # wall (r65.5) and there is no coincident cylindrical face wall=thread-root (which made the top runout
 # sub-solid fuse to an empty/invalid solid now that the r66 lip is gone). See memory: never boolean on
@@ -86,12 +88,23 @@ for s in thread.solids():                                                     # 
     part = part.fuse(s)                                                       # (.fuse METHOD; `+`/intersect drop compounds)
 stage(part, "stage2_thread.step")                                             # STAGE 2: body + thread
 
-# 4 triangular bayonet tabs at 0/90/180/270 deg: triangle in the (radial,z) plane, extruded
-# tangentially into a prism (apex ridge at z=ZAPEX), fused like the thread sub-solids.
-tri = Plane.XZ * Polygon((TAB_IN_R, TAB_Z0), (TAB_PEAK_R, TAB_ZAPEX), (TAB_IN_R, TAB_Z1), align=None)
-tab0 = extrude(tri, amount=TAB_LEN / 2, both=True)     # prism centered on the tangential (Y) axis
+# 4 bayonet tabs @ 0/90/180/270 deg, modeled as cylinder-following BLENDED BUMPS (not sharp fins).
+# The source tab envelope (measure: diag_tabshape.py) is a triangular RAMP in z (peak r74.6 @ z6,
+# rise z3.5->6, fall 6->8) with a flat-topped MESA tangentially (~6.5deg wide) — BUT, being a molded
+# part, every edge is ROUNDED, so it reads as a soft bump, not a sharp wedge. So: build the ramp
+# (triangle in (r,z)) REVOLVED through a small arc (gives the cylinder-following mesa), then
+# 3D-FILLET ALL the tab's edges so the peak ridge + the steep tangential sides round off into a bump.
+TAB_ARC    = float(os.environ.get("BEZEL_TAB_ARC",    "7.0"))   # tangential mesa width (deg), source ~6.5
+TAB_FILLET = float(os.environ.get("BEZEL_TAB_FILLET", "1.1"))   # 3D edge round -> soft bump (not a wedge)
+with BuildSketch(Plane.XZ) as tabsk:
+    with BuildLine():
+        Polyline((TAB_IN_R, TAB_Z0), (TAB_PEAK_R, TAB_ZAPEX), (TAB_IN_R, TAB_Z1), close=True)
+    make_face()
+tabwedge = revolve(tabsk.sketch, axis=Axis.Z, revolution_arc=TAB_ARC)
+tabwedge = fillet(tabwedge.edges(), radius=TAB_FILLET)          # round every edge -> blended bump
+tabwedge = Rotation(0, 0, -TAB_ARC / 2) * tabwedge
 for k in range(4):
-    part = part.fuse(Rotation(0, 0, k * 90) * tab0)
+    part = part.fuse(Rotation(0, 0, k * 90) * tabwedge)
 stage(part, "stage3_final.step")                                              # STAGE 3: + lugs (final)
 # end_finishes="fade" keeps the rib inside z19..53 (height fades to root over 1/4 pitch), so
 # there is NO overshoot to trim. The old `part.cut(Cylinder @ z=56.9)` is removed: its cut
