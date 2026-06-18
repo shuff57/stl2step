@@ -25,7 +25,7 @@ part = max(bodyB.part.solids(), key=lambda s: s.volume)   # robust to a noisy me
 # ---- thread (bd_warehouse helical Thread, fitted; root embedded 0.5 in the wall) ----
 # Extend the rib BELOW the visible start (z0 - 1 pitch) so the bottom fade buries behind the rim,
 # and END it just under the part top so it never overshoots the height. Fades fall in buried/runout.
-PITCH = 11.746; CREST = 71.06; T_ROOT = 65.7 - 0.5; HTOP = 56.94
+PITCH = 11.746; CREST = 71.11; T_ROOT = 65.7 - 0.5; HTOP = 56.94
 ROOT_W, CREST_W = 7.99, 1.53
 T_Z0 = 18.5; THREAD_PHASE = float(os.environ.get("THREAD_PHASE", "0"))
 Z_START = T_Z0 - PITCH
@@ -37,7 +37,7 @@ for s in thread.solids():
     part = uni(part, s)
 
 # ---- tabs (revolve a ramp profile through a small arc, fitted) ----
-TAB_CENTERS = [89, 179, 270, 360]; PEAK = 74.38   # sharp apex (no fillet inset)
+TAB_CENTERS = [89, 179, 270, 360]; PEAK = 74.53   # sharp apex; offset auto-calibrated
 TZ0, TZA, TZ1 = 5.2, 5.9, 7.4
 RIM_AT_TAB = 72.65; TAB_ARC = 7.0
 with BuildSketch(Plane.XZ) as tabsk:               # base embedded 2mm inside the rim -> solid overlap
