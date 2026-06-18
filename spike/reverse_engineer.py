@@ -41,29 +41,47 @@ def cyl_samples(m, n=2_000_000):
 
 
 # ----------------------------------------------------------------------------- body meridian
-def offlug_outer(z, r, a, zc, dz=0.5, nb=36):
-    """Outer radius at height zc as the MEDIAN over angle-bin 95th-pcts -> rejects the few tab sectors."""
+def offlug_outer(z, r, a, zc, dz=0.5, nb=36, across=50):
+    """Outer radius at height zc: per-angle-bin 95th pct (the outer surface per angle), then the
+    `across` percentile over the bins. across=50 (median) rejects the few tab sectors -> the OUTER
+    envelope (rim/tabs-excluded). across=15 gives the bare WALL ROOT in a threaded band (the thread
+    crest occupies only some angles per z, so the low pct across bins is the root) while still giving
+    the true radius on a smooth uniform band. The body meridian uses the low pct so the thread can be
+    added on top as a sweep; the rim/tab thresholds use the median."""
     s = (z >= zc - dz) & (z < zc + dz)
     if s.sum() < 30:
         return np.nan
     aa, rr = a[s], r[s]
     mx = [np.percentile(rr[(aa >= i * 360 / nb) & (aa < (i + 1) * 360 / nb)], 95)
           for i in range(nb) if ((aa >= i * 360 / nb) & (aa < (i + 1) * 360 / nb)).sum() > 2]
-    return float(np.median(mx)) if mx else np.nan
+    return float(np.percentile(mx, across)) if mx else np.nan
 
 
 def inner_radius(z, r, a, zc, dz=0.5):
-    """Bore (inner) radius at height zc — the low percentile of r."""
+    """Bore (inner) radius at height zc — a low percentile of r (12th; 5th over-reads inner noise)."""
     s = (z >= zc - dz) & (z < zc + dz)
-    return float(np.percentile(r[s], 5)) if s.sum() > 30 else np.nan
+    if s.sum() <= 30:
+        return np.nan
+    rr = r[s]; lo = rr[rr < np.percentile(rr, 35)]        # the inner (bore) cluster -> its median
+    return float(np.median(lo)) if len(lo) else float(np.percentile(rr, 12))
 
 
-def extract_meridian(z, r, a, H):
-    """Sample outer + inner radius vs height -> the (r,z) cross-section to revolve."""
-    zg = np.arange(0.5, H, 0.5)
-    outer = np.array([offlug_outer(z, r, a, zz) for zz in zg])
+def extract_meridian(z, r, a, H, thread_band):
+    """Sample the BARE-WALL outer + inner radius vs height -> the (r,z) body cross-section to revolve
+    (the thread is added on top as a sweep). In the THREAD band use the low pct across bins (the bare
+    wall ROOT, since the crest occupies only some angles per z); elsewhere use the median (the true rim
+    flare / shoulder, which a low pct would under-read)."""
+    z0, z1 = thread_band
+    zg = np.r_[0.05, np.arange(0.5, H, 0.5), H - 0.05]     # include true bottom+top so the height is right
+    outer = np.array([offlug_outer(z, r, a, zz, across=(15 if z0 <= zz <= z1 else 50)) for zz in zg])
     inner = np.array([inner_radius(z, r, a, zz) for zz in zg])
-    return zg, outer, inner
+
+    def fill(v):                                           # forward/back-fill sparse nan ends -> the
+        idx = np.where(np.isfinite(v))[0]                  # meridian reaches the true top/bottom (z=H, 0)
+        if len(idx):
+            v[:idx[0]] = v[idx[0]]; v[idx[-1] + 1:] = v[idx[-1]]
+        return v
+    return zg, fill(outer), fill(inner)
 
 
 def segment_polyline(zg, rad, ang_tol_deg=4.0, r_tol=0.25):
@@ -127,18 +145,59 @@ def find_tabs(z, r, a, zc, dz, rim_r):
     centers = [int(round(np.degrees(np.arctan2(            # circular mean handles the wrap-merged run
         np.mean(np.sin(np.radians(rn))), np.mean(np.cos(np.radians(rn))))) % 360)) for rn in runs]
     peak = float(np.nanmax(pr)) if np.isfinite(pr).any() else np.nan
-    return dict(count=len(runs), centers=sorted(centers), peak_r=round(peak, 2))
+    out = dict(count=len(runs), centers=sorted(centers), peak_r=round(peak, 2))
+    if centers:                                            # z-profile of the tallest tab -> ramp params
+        out.update(tab_zprofile(z, r, a, centers[int(np.nanargmax([pr[c % nb] for c in centers]))], rim_r))
+    return out
+
+
+def tab_zprofile(z, r, a, ctr, rim_r, dang=1.5):
+    """Radius vs z at a tab center -> z0 (leaves rim), zapex (peak), z1 (rejoins rim)."""
+    da = np.abs(((a - ctr + 180) % 360) - 180)
+    s = (da < dang) & (r > rim_r - 4)
+    zz, rr = z[s], r[s]
+    zg = np.linspace(zz.min(), zz.max(), 60) if len(zz) else np.array([])
+    env = np.array([np.percentile(rr[(zz >= zg[i] - 0.3) & (zz < zg[i] + 0.3)], 92)
+                    if ((zz >= zg[i] - 0.3) & (zz < zg[i] + 0.3)).sum() > 2 else np.nan
+                    for i in range(len(zg))])
+    if not np.isfinite(env).any():
+        return {}
+    ev = np.nan_to_num(env, nan=rim_r); ip = int(np.nanargmax(env)); thr = rim_r + 0.4 * (env[ip] - rim_r)
+    lo = ip
+    while lo > 0 and ev[lo - 1] >= thr:                    # walk CONTIGUOUSLY from the apex (so the
+        lo -= 1                                            # thread crest higher up isn't swept in)
+    hi = ip
+    while hi < len(ev) - 1 and ev[hi + 1] >= thr:
+        hi += 1
+    return dict(tab_z0=round(float(zg[lo]), 1), tab_zapex=round(float(zg[ip]), 1),
+                tab_z1=round(float(zg[hi]), 1))
+
+
+def thread_extent(z, r, a, H):
+    """z-range of the thread: detected by radial OSCILLATION (per-z outer spans crest->root by angle),
+    which the smooth rim and the localized tabs lack. (The rim flare is TALLER than the thread crest,
+    so a height threshold would wrongly catch it — variance is the robust discriminant.)"""
+    zg = np.arange(1.0, H, 0.5)
+    spread = np.array([(np.nan_to_num(offlug_outer(z, r, a, zz, across=95), nan=0)
+                        - np.nan_to_num(offlug_outer(z, r, a, zz, across=15), nan=0)) for zz in zg])
+    full = zg[spread > 3.0]
+    return (round(float(full.min()), 1), round(float(full.max()), 1)) if len(full) else (0.35 * H, 0.85 * H)
 
 
 # ----------------------------------------------------------------------------- emit
-def emit_script(meridian, thread, tabs, out_path):
+def emit_script(meridian, thread, tabs, H, out_path):
     mlines = ", ".join(f"({r:.2f}, {z:.2f})" for r, z in meridian)
-    src = f'''"""AUTO-GENERATED by reverse_engineer.py — parametric build123d reconstruction."""
-from build123d import (Axis, BuildLine, BuildPart, BuildSketch, Plane, Polyline,
+    p = thread["pitch"]; root_w = round(0.68 * p, 2); crest_w = round(0.13 * p, 2)
+    src = f'''"""AUTO-GENERATED by reverse_engineer.py — parametric build123d reconstruction.
+Body = revolve of the measured off-lug meridian. Thread = custom helix sweep (fitted pitch/crest).
+Tabs = revolved ramp profiles through a small arc (fitted centers/peak/z). Tune THREAD_PHASE to clock."""
+from build123d import (Axis, BuildLine, BuildPart, BuildSketch, Plane, Polyline, Pos, Rotation,
                        make_face, revolve, export_step, export_stl)
+from bd_warehouse.thread import Thread
 import os
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs_reb"); os.makedirs(OUT, exist_ok=True)
 
+# ---- body (revolve the measured meridian) ----
 MERIDIAN = [{mlines}]
 with BuildPart() as bodyB:
     with BuildSketch(Plane.XZ):
@@ -147,9 +206,34 @@ with BuildPart() as bodyB:
         make_face()
     revolve(axis=Axis.Z)
 part = bodyB.part.solids()[0]
-# TODO thread: Helix(pitch={thread.get("pitch")}, hand="{thread.get("hand")}") swept tooth (see custom_thread_test.py)
-# TODO tabs:   {tabs.get("count")} @ {tabs.get("centers")} deg, peak_r={tabs.get("peak_r")} (revolve triangle thru arc)
-print(f"[reb] valid={{part.is_valid}} vol={{part.volume:.0f}} faces={{len(part.faces())}}")
+
+# ---- thread (bd_warehouse helical Thread, fitted; root embedded 0.5 in the wall) ----
+# Extend the rib BELOW the visible start (z0 - 1 pitch) so the bottom fade buries behind the rim,
+# and END it just under the part top so it never overshoots the height. Fades fall in buried/runout.
+PITCH = {p}; CREST = {round(thread["crest_r"] - 0.35, 2)}; T_ROOT = {thread["root_r"]} - 0.5; HTOP = {round(H, 2)}
+ROOT_W, CREST_W = {root_w}, {crest_w}
+T_Z0 = {thread["z0"]}; THREAD_PHASE = float(os.environ.get("THREAD_PHASE", "0"))
+Z_START = T_Z0 - PITCH
+thread = Pos(0, 0, Z_START) * Rotation(0, 0, THREAD_PHASE) * Thread(
+    apex_radius=CREST, apex_width=CREST_W, root_radius=T_ROOT, root_width=ROOT_W,
+    pitch=PITCH, length=(HTOP - 0.5) - Z_START, hand="{thread["hand"]}",
+    end_finishes=("fade", "fade"))
+for s in thread.solids():
+    part = part.fuse(s)
+
+# ---- tabs (revolve a ramp profile through a small arc, fitted) ----
+TAB_CENTERS = {tabs["centers"]}; PEAK = {round(tabs["peak_r"] - 0.35, 2)}   # sharp apex (no fillet inset)
+TZ0, TZA, TZ1 = {tabs.get("tab_z0", 3.5)}, {tabs.get("tab_zapex", 6.0)}, {tabs.get("tab_z1", 8.0)}
+RIM_AT_TAB = {tabs["rim_at_tab"]}; TAB_ARC = 7.0
+with BuildSketch(Plane.XZ) as tabsk:               # base embedded 2mm inside the rim -> solid overlap
+    with BuildLine():
+        Polyline((RIM_AT_TAB - 2.0, TZ0), (PEAK, TZA), (RIM_AT_TAB - 2.0, TZ1), close=True)
+    make_face()
+tabwedge = Rotation(0, 0, -TAB_ARC / 2) * revolve(tabsk.sketch, axis=Axis.Z, revolution_arc=TAB_ARC)
+for c in TAB_CENTERS:
+    part = part.fuse(Rotation(0, 0, c) * tabwedge)
+
+print(f"[reb] valid={{part.is_valid}} vol={{part.volume:.0f}} faces={{len(part.faces())}} solids={{len(part.solids())}}")
 export_step(part, os.path.join(OUT, "reb.step")); export_stl(part, os.path.join(OUT, "reb.stl"))
 '''
     open(out_path, "w").write(src)
@@ -161,24 +245,28 @@ def main(path):
     H = float(m.bounds[1, 2] - m.bounds[0, 2])
     z, r, a = cyl_samples(m)
     rim_r = offlug_outer(z, r, a, 0.1 * H)            # rim flare radius at the tab level (tab threshold)
-    zg, outer, inner = extract_meridian(z, r, a, H)
+    z0_th, z1_th = thread_extent(z, r, a, H)          # thread band drives the meridian root-vs-median
+    zg, outer, inner = extract_meridian(z, r, a, H, (z0_th, z1_th))
     outer_seg = segment_polyline(zg, outer)
     inner_seg = segment_polyline(zg, inner)
     # closed meridian: down the outer (z: 0->H), across the top, down the inner (z: H->0)
     meridian = outer_seg + list(reversed(inner_seg))
-    # thread crest = high pct of outer radius in the thread BAND (z 0.35-0.85H): the rim flare and tabs
-    # don't reach this height, so the max outer radius here IS the thread crest.
-    tb = (z >= 0.35 * H) & (z < 0.85 * H) & (r > 0.5 * rim_r)
+    # thread crest = high pct of outer radius IN the thread band (rim flare/tabs don't reach it).
+    tb = (z >= z0_th + 1) & (z < z1_th - 1) & (r > 0.5 * rim_r)
     crest_r = float(np.percentile(r[tb], 99)) if tb.sum() > 100 else float(np.nanmax(outer))
-    thread = fit_helix(z, r, a, 0.35 * H, 0.85 * H, crest_r)
+    thread = fit_helix(z, r, a, z0_th + 1, z1_th - 1, crest_r)
+    thread.update(crest_r=round(crest_r, 2),
+                  root_r=round(offlug_outer(z, r, a, 0.5 * (z0_th + z1_th), across=12), 2),  # bare wall
+                  z0=z0_th, z1=z1_th)
     tabs = find_tabs(z, r, a, 0.1 * H, 0.04 * H, rim_r)
+    tabs["rim_at_tab"] = round(offlug_outer(z, r, a, tabs.get("tab_zapex", 0.1 * H)), 2)
 
-    print(f"H={H:.2f}  rim_r~{rim_r:.2f}  crest_r~{crest_r:.2f}")
+    print(f"H={H:.2f}  rim_r~{rim_r:.2f}  crest_r~{crest_r:.2f}  thread z[{z0_th},{z1_th}]")
     print(f"OUTER meridian breakpoints ({len(outer_seg)}): {[(round(rr,1),round(zz,1)) for rr,zz in outer_seg]}")
     print(f"thread: {thread}")
     print(f"tabs:   {tabs}")
     out = os.path.join(HERE, "reconstructed_bezel.py")
-    emit_script(meridian, thread, tabs, out)
+    emit_script(meridian, thread, tabs, H, out)
     print(f"emitted {out}")
 
     # ---- self-check (assert the extractors land near the known bezel design values) ----
