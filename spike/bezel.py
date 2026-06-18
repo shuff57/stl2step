@@ -8,8 +8,8 @@ Measured (source_bezel.stl): flared rim r71.5->73.5 z0..17, thin thread wall (va
 z17..53, lip to z56.9, bore r64. Thread crest r71.5 root r65.5 pitch 11.8 LEFT-hand z19..53.
 """
 from build123d import (
-    Align, BuildPart, Box, Cone, Cylinder, Locations, Pos, Mode, Rotation,
-    export_step, export_stl,
+    Axis, BuildLine, BuildPart, BuildSketch, Mode, Plane, Polygon, Polyline, Pos,
+    Rotation, extrude, make_face, revolve, export_step, export_stl,
 )
 from bd_warehouse.thread import Thread
 from cad_khana.mechanism.assembly import Assembly
@@ -22,9 +22,20 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs_bezel") 
 os.makedirs(OUT, exist_ok=True)
 def stage(p, fname): export_step(p, os.path.join(OUT, fname))
 
-MIN = (Align.CENTER, Align.CENTER, Align.MIN)
-BORE, ROOT, CREST, PITCH = 64.0, 65.5, 71.5, 11.8
-H, RIM_Z, WALL_Z1 = 56.9, 17.0, 53.0
+BORE, ROOT, CREST = 64.0, 65.5, 71.5
+PITCH = float(os.environ.get("BEZEL_PITCH", "11.8"))       # source crest spacing ~11.7 (rate -30.7deg/mm)
+H = 56.9
+# --- BODY MERIDIAN, revolved 360deg about Z (the body is a TURNED part, not a primitive stack) ---
+# Measured from source_bezel.stl (outer p90 / wall root / bore p50 per z): rim cone r71.5@z0 ->
+# r73.6@z12.5 (slope .168), then a FLAT shoulder r73.6 to z16, step in to the thread wall (root
+# r65.5), wall straight to the top z56.9 (NO separate lip — the r66 'lip' was a phantom; the source
+# wall runs to the top and the r66 at z53-56 is just thread runout). Bore r64, opening (lead-in) to
+# r67 at the base. Thread + tabs are added on top of this body.
+RIM_R0, RIM_R1, RIM_Z1, SHLD_Z = 71.5, 73.5, 12.0, 17.0   # off-lug: cone 71.5->73.5 z0-12, flat to z17
+WALL_R, STEP_Z = ROOT, 17.5                                # step to thread wall
+BORE_LEADIN_R, BORE_LEADIN_Z = 68.0, 17.0                  # bore lead-in r68@z0 -> r64@z17 (tuned)
+MERIDIAN = [(RIM_R0, 0.0), (RIM_R1, RIM_Z1), (RIM_R1, SHLD_Z), (WALL_R, STEP_Z),
+            (WALL_R, H), (BORE, H), (BORE, BORE_LEADIN_Z), (BORE_LEADIN_R, 0.0)]
 # Thread full-crest span. Source thread runs full crest ~z18..51 then runs out to the lip; the
 # bd_warehouse fade eats ~0.7 pitch at each end, so to keep full crest over z18..51 we extend the
 # rib span beyond it and let the fades fall in the buried rim (bottom) / runout (top). Env-tunable.
@@ -32,47 +43,55 @@ Z0_RIB = float(os.environ.get("BEZEL_Z0_RIB", "14.0"))      # extended span: fad
 Z1_RIB = float(os.environ.get("BEZEL_Z1_RIB", "58.0"))      # rim (bottom) + lip runout (top) so full
 #                                                             crest covers the source's z18..51 run.
 END_FIN = os.environ.get("BEZEL_END_FIN", "fade")          # fade|raw|square (per end, comma-split ok)
-# Bayonet twist-lock LUGS: 4 @ 0/90/180/270 deg, protrude from the wall to r74.5 over z3..11
-# (measured from source_bezel.stl: 4-fold outer bumps reaching r~74.5 around z6-8). They pass
-# through the flange bore notches and seat in the flange groove after a quarter turn.
-LUG_R_IN, LUG_R_OUT, LUG_Z0, LUG_Z1, LUG_W = 68.0, 74.5, 3.0, 11.0, 15.0
-# Thread start-phase RELATIVE TO the lugs. The lugs are fixed at 0/90/180/270; the helix start
-# angle is the one DOF the rigid parity gate can't recover (rotating the whole part moves both
-# lugs and thread together). Override per-build with env BEZEL_THREAD_PHASE to sweep it.
-THREAD_PHASE = float(os.environ.get("BEZEL_THREAD_PHASE", "0"))
-# Bore lead-in: the source bore is not a straight r64 hole — it tapers OPEN toward the bottom
-# (inner wall r~67 at z0 -> r64 by z~16), a draft/lead-in. Without it the rim's inner wall is
-# ~2-4mm too thick (the whole z0-17 residual). Modeled as a cone subtraction over z0..BORE_TAPER_Z.
-BORE_BOT_R = float(os.environ.get("BEZEL_BORE_BOT_R", "68.0"))    # fit to source inner wall
-BORE_TAPER_Z = float(os.environ.get("BEZEL_BORE_TAPER_Z", "17.0"))
+# Bayonet twist-lock TABS: 4 @ 0/90/180/270 deg. Measured from source_bezel.stl (bore-axis
+# centered): each tab is a TRIANGULAR RAMP (not a rounded bump) — the radial protrusion ramps up
+# from z~3.5 (rim) to a peak r~74.6 at z~6, then back down to z~8, and is flat-topped ~8deg wide
+# tangentially. Modeled as a TRIANGULAR PRISM: a triangle in the (radial, z) plane (inner edge
+# buried, apex at the peak) extruded tangentially. Apex z is asymmetric (gentle rise, steeper fall).
+TAB_IN_R   = float(os.environ.get("BEZEL_TAB_IN_R",   "70.0"))   # buried inner edge (< rim radius)
+TAB_PEAK_R = float(os.environ.get("BEZEL_TAB_PEAK_R", "74.6"))   # apex (outermost) radius
+TAB_Z0     = float(os.environ.get("BEZEL_TAB_Z0",     "3.5"))    # ramp start z
+TAB_ZAPEX  = float(os.environ.get("BEZEL_TAB_ZAPEX",  "6.0"))    # apex z
+TAB_Z1     = float(os.environ.get("BEZEL_TAB_Z1",     "8.0"))    # ramp end z
+TAB_LEN    = float(os.environ.get("BEZEL_TAB_LEN",    "8.0"))    # tangential length
+# Thread start-phase RELATIVE TO the tabs. The tabs are fixed at 0/90/180/270; the helix start
+# angle is a real measured DOF the rigid parity gate can't recover (rotating the whole part moves
+# both tabs and thread together). MEASURED ~26deg: the source thread starts 26deg off the tabs, so
+# with this set, tabs AND thread align at the SAME orientation (gate phase -> ~0, tabs were 21deg
+# off at THREAD_PHASE=0). Override with env BEZEL_THREAD_PHASE.
+THREAD_PHASE = float(os.environ.get("BEZEL_THREAD_PHASE", "26"))
 
 with BuildPart() as bodyB:
-    Cone(bottom_radius=71.5, top_radius=74.5, height=RIM_Z, align=MIN)        # flared rim z0..17 (max r74.5)
-    with Locations(Pos(0, 0, RIM_Z)):
-        Cylinder(ROOT, WALL_Z1 - RIM_Z, align=MIN)                           # thread wall z17..53
-    with Locations(Pos(0, 0, WALL_Z1)):
-        Cylinder(66.0, H - WALL_Z1, align=MIN)                               # lip z53..56.9
-    Cylinder(BORE, H + 4, align=MIN, mode=Mode.SUBTRACT)                     # bore through (r64)
-    Cone(bottom_radius=BORE_BOT_R, top_radius=BORE, height=BORE_TAPER_Z,     # tapered bore lead-in
-         align=MIN, mode=Mode.SUBTRACT)                                      # opens to r67 at z0
-body = bodyB.part
+    with BuildSketch(Plane.XZ):                 # meridian in the (X=r, Z=z) plane, revolved about Z
+        with BuildLine():
+            Polyline(*MERIDIAN, close=True)
+        make_face()
+    revolve(axis=Axis.Z)
+body = bodyB.part.solids()[0]        # single Solid (so .fuse returns a Shape, not a ShapeList)
 stage(body, "stage1_body.step")                                               # STAGE 1: body only
 
 _fins = END_FIN.split(",") if "," in END_FIN else (END_FIN, END_FIN)
+APEX_W = float(os.environ.get("BEZEL_APEX_W", "2.0"))      # crest (outer) tooth width, axial
+ROOT_W = float(os.environ.get("BEZEL_ROOT_W", "6.0"))      # root (inner) tooth width, axial
+# Embed the thread root 0.5mm INSIDE the wall (root_radius < WALL_R): the visible valley is then the
+# wall (r65.5) and there is no coincident cylindrical face wall=thread-root (which made the top runout
+# sub-solid fuse to an empty/invalid solid now that the r66 lip is gone). See memory: never boolean on
+# a coincident face.
 thread = Pos(0, 0, Z0_RIB) * Rotation(0, 0, THREAD_PHASE) * \
-         Thread(apex_radius=CREST, apex_width=2.0, root_radius=ROOT,
-                root_width=6.0, pitch=PITCH, length=Z1_RIB - Z0_RIB,
+         Thread(apex_radius=CREST, apex_width=APEX_W, root_radius=ROOT - 0.5,
+                root_width=ROOT_W, pitch=PITCH, length=Z1_RIB - Z0_RIB,
                 hand="left", end_finishes=tuple(_fins))
 part = body
 for s in thread.solids():                                                     # fuse each thread sub-solid
     part = part.fuse(s)                                                       # (.fuse METHOD; `+`/intersect drop compounds)
 stage(part, "stage2_thread.step")                                             # STAGE 2: body + thread
 
-# 4 bayonet lugs at 0/90/180/270 deg (radial bosses, fused like the thread sub-solids)
+# 4 triangular bayonet tabs at 0/90/180/270 deg: triangle in the (radial,z) plane, extruded
+# tangentially into a prism (apex ridge at z=ZAPEX), fused like the thread sub-solids.
+tri = Plane.XZ * Polygon((TAB_IN_R, TAB_Z0), (TAB_PEAK_R, TAB_ZAPEX), (TAB_IN_R, TAB_Z1), align=None)
+tab0 = extrude(tri, amount=TAB_LEN / 2, both=True)     # prism centered on the tangential (Y) axis
 for k in range(4):
-    lug = Rotation(0, 0, k * 90) * Pos((LUG_R_IN + LUG_R_OUT) / 2, 0, (LUG_Z0 + LUG_Z1) / 2) * \
-          Box(LUG_R_OUT - LUG_R_IN, LUG_W, LUG_Z1 - LUG_Z0)
-    part = part.fuse(lug)
+    part = part.fuse(Rotation(0, 0, k * 90) * tab0)
 stage(part, "stage3_final.step")                                              # STAGE 3: + lugs (final)
 # end_finishes="fade" keeps the rib inside z19..53 (height fades to root over 1/4 pitch), so
 # there is NO overshoot to trim. The old `part.cut(Cylinder @ z=56.9)` is removed: its cut

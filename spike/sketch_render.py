@@ -265,7 +265,9 @@ def frame(fig, title, sub, sheet_no, sheet_tot, scale, notes, material, mass_g):
 
 # ====================================================== BEZEL geometry consts
 B = dict(BORE=64.0, ROOT=65.5, LIP=66.0, CREST=71.5, RIM=74.5, RIMB=71.5,
-         H=56.9, RIM_Z=17.0, WALL=53.0, Z0=19.0, Z1=53.0, PITCH=11.8)
+         H=56.9, RIM_Z=17.0, WALL=53.0, Z0=19.0, Z1=53.0, PITCH=11.8,
+         # bayonet tab (4x @ 90deg): triangular radial ramp, apex peak r at z=TAB_ZAP
+         TAB_PEAK=74.6, TAB_IN=70.0, TAB_Z0=3.5, TAB_ZAP=6.0, TAB_Z1=8.0, TAB_LEN=8.0)
 
 
 # ===================================================================== PAGE 1
@@ -335,6 +337,8 @@ def page_bezel_views(pdf, mass):
     draw_lines(ax, mesh_lines(mesh, "top"), lw=0.4)
     ddim(ax, 2*RIM, 90, f"{DIA}149.0")
     ddim(ax, 2*b["BORE"], -42, f"{DIA}128")
+    leader(ax, b["TAB_PEAK"]*math.cos(0), b["TAB_PEAK"]*math.sin(0),         # tab at 0deg (+X)
+           RIM+18, RIM*0.20, f"4x BAYONET TAB @ 90{DEG}", color=INK)
     leader(ax, b["CREST"]*math.cos(math.radians(150)), b["CREST"]*math.sin(math.radians(150)),
            -RIM-16, RIM*0.5, f"crest {DIA}143", color=RED)
     hsection_line(ax, 0, -RIM-6, RIM+6, "A")
@@ -359,6 +363,7 @@ def page_bezel_views(pdf, mass):
     hdim(ax, -b["BORE"], b["BORE"], -8, f"{DIA}128", ext_from=0)
     detail_bubble(ax, b["CREST"], 36, 8, "B")     # thread detail ref -> sheet 3
     detail_bubble(ax, RIM, b["RIM_Z"], 7, "C")    # rim detail ref -> sheet 3
+    detail_bubble(ax, b["TAB_PEAK"], b["TAB_ZAP"], 6, "D")   # tab (in this y=0 cut) -> sheet 3
     ax.text(0, H+8, "SECTION A-A  (source cut, y=0)", ha="center", fontsize=8, color=INK, fontweight="bold")
     ax.set_xlim(-RIM-30, RIM+34); ax.set_ylim(-18, H+14)
 
@@ -417,6 +422,25 @@ def page_bezel_detail(pdf, mass):
             ha="center", fontsize=6.3, color=RED)
     ax.set_xlim(b["ROOT"]-4, b["RIM"]+22); ax.set_ylim(-9, b["RIM_Z"]+13)
 
+    # DETAIL D — bayonet tab (scale 4:1): triangular radial ramp in the (r,z) plane
+    ax = fig.add_axes([0.80, 0.50, 0.18, 0.40]); ax.set_aspect("equal"); ax.axis("off")
+    tp, tin = b["TAB_PEAK"], b["TAB_IN"]; tz0, tza, tz1 = b["TAB_Z0"], b["TAB_ZAP"], b["TAB_Z1"]
+    rim_r = lambda z: b["RIMB"] + (b["RIM"] - b["RIMB"]) * z / b["RIM_Z"]    # cone flare baseline
+    ax.plot([rim_r(tz0 - 1.5), rim_r(tz1 + 2)], [tz0 - 1.5, tz1 + 2],        # rim surface (dashed)
+            color=GREY, lw=0.8, ls=(0, (5, 3)))
+    ax.add_patch(MplPolygon([(tin, tz0), (tp, tza), (tin, tz1)], closed=True,
+                            facecolor="#d9e6f2", edgecolor=INK, lw=1.3))
+    hdim(ax, rim_r(tza), tp, tza, "+2.0", ext_from=None)                     # radial protrusion
+    vdim(ax, tz0, tz1, tp + 2.4, "z3.5-8.0", ext_from=tp)                    # axial extent (4.5)
+    ax.plot([tp, tp + 3.5], [tza, tza], color=INK, lw=0.4)                   # apex leader
+    ax.text(tp + 3.8, tza, f"apex {DIA}149.2\n(r74.6) @ z6.0", va="center", fontsize=6.2, color=INK)
+    ax.text((tin + tp) / 2, tz1 + 2.4, "DETAIL D — BAYONET TAB  (4:1)", ha="center",
+            fontsize=8, fontweight="bold", color=INK)
+    ax.text((tin + tp) / 2, tz0 - 2.6,
+            f"triangular ramp, apex z6.0\n4 PLACES @ 90{DEG}   tangential L 8.0",
+            ha="center", fontsize=6.3, color=INK)
+    ax.set_xlim(tin - 3, tp + 17); ax.set_ylim(tz0 - 6, tz1 + 7)
+
     # thread spec block + param table (bottom)
     fig.text(0.05, 0.40, "THREAD SPECIFICATION", fontsize=8, fontweight="bold", color=INK)
     table(bg, 0.05, 0.385, [0.13, 0.12],
@@ -438,6 +462,7 @@ def page_bezel_detail(pdf, mass):
            ["Rim dia (bottom/top)", f"{DIA}143 / {DIA}149", "flared cone z0..17"],
            ["Thread wall (root)", f"{DIA}131.0", "r65.5, z17..53"],
            ["Lip dia", f"{DIA}132.0", "r66, z53..56.9"],
+           ["Bayonet tab", f"{DIA}149.2 peak", "4x@90, z4-8, L8"],
            ["Overall height", "56.9", "datum A = base"],
            ["Volume / mass", f"112.1 cm{chr(179)} / {mass:.0f} g", f"@ {DENSITY}"]], rh=0.024)
     pdf.savefig(fig); fig.savefig(os.path.join(HERE, "sheet3_bezel_detail.png"), dpi=140)
@@ -593,19 +618,27 @@ def main():
         m = _load(path); return m.volume/1000.0*DENSITY
     masses = {"bezel": mass(os.path.join(HERE, "outputs_bezel", "assembly.stl")),
               "flange": mass(os.path.join(HERE, "outputs_flange", "assembly.stl"))}
-    pdf_path = os.path.join(HERE, "twistlock_drawings.pdf")
-    try:                                             # probe the lock (PdfPages opens lazily)
-        with open(pdf_path, "a+b"):
-            pass
-    except PermissionError:                          # canonical open in a viewer -> fall back
-        pdf_path = os.path.join(HERE, "twistlock_drawings.v2.pdf")
-    with PdfPages(pdf_path) as pdf:
+    class _NullPdf:                                  # PNG sheets still write if every PDF is locked
+        def savefig(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    pdf, pdf_path = _NullPdf(), None
+    for name in ("twistlock_drawings.pdf", "twistlock_drawings.v2.pdf"):
+        p = os.path.join(HERE, name)
+        try:                                         # probe the lock (PdfPages opens lazily)
+            with open(p, "a+b"):
+                pass
+            pdf, pdf_path = PdfPages(p), p
+            break
+        except PermissionError:                      # open in a viewer -> try next / fall through
+            continue
+    with pdf:
         page_assembly(pdf, masses)
         page_bezel_views(pdf, masses["bezel"])
         page_bezel_detail(pdf, masses["bezel"])
         page_flange_views(pdf, masses["flange"])
         page_flange_detail(pdf, masses["flange"])
-    print("wrote", pdf_path)
+    print("wrote", pdf_path or "(PNG sheets only — all PDF targets locked, close the viewer to refresh the PDF)")
 
 
 if __name__ == "__main__":

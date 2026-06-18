@@ -1,0 +1,87 @@
+{
+  "rows": [
+    {
+      "feature": "Rim flare slope",
+      "src": 0.165,
+      "reb": 0.169,
+      "delta": 0.003,
+      "tol": 0.02,
+      "unit": "/mm",
+      "pass": true
+    },
+    {
+      "feature": "Rim flat radius",
+      "src": 73.514,
+      "reb": 73.501,
+      "delta": -0.012,
+      "tol": 0.2,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Wall root radius",
+      "src": 64.167,
+      "reb": 64.069,
+      "delta": -0.097,
+      "tol": 0.3,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Thread crest radius",
+      "src": 71.308,
+      "reb": 71.56,
+      "delta": 0.252,
+      "tol": 0.3,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Thread pitch",
+      "src": 11.746,
+      "reb": 11.803,
+      "delta": 0.058,
+      "tol": 0.3,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Lug count",
+      "src": 4.0,
+      "reb": 4.0,
+      "delta": 0.0,
+      "tol": 0.5,
+      "unit": "",
+      "pass": true
+    },
+    {
+      "feature": "Lug peak radius",
+      "src": 74.734,
+      "reb": 74.596,
+      "delta": -0.138,
+      "tol": 0.3,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Overall height",
+      "src": 56.941,
+      "reb": 56.9,
+      "delta": -0.041,
+      "tol": 0.3,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Outer diameter",
+      "src": 149.071,
+      "reb": 149.2,
+      "delta": 0.129,
+      "tol": 0.4,
+      "unit": "mm",
+      "pass": true
+    }
+  ],
+  "n_pass": 9,
+  "n_total": 9
+}

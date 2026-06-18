@@ -1,14 +1,14 @@
 {
   "tol_mm": 1.0,
-  "version": 1781799699,
+  "version": 1781809908,
   "parts": {
     "bezel": {
-      "phase_deg": 4,
-      "rms_pct": 0.255,
-      "p95_pct": 0.565,
-      "max_mm": 4.99,
-      "coverage_pct": 99.2,
-      "uncaptured_pct": 0.8,
+      "phase_deg": 0,
+      "rms_pct": 0.193,
+      "p95_pct": 0.408,
+      "max_mm": 3.48,
+      "coverage_pct": 99.8,
+      "uncaptured_pct": 0.2,
       "pass": false,
       "features": [
         {

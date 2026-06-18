@@ -43,26 +43,35 @@ def rebuild(name):
 
 
 def best_phase_deg(src, reb):
-    """Coarse Z-rotation of the rebuild that best aligns it to the source (handles the
-    bezel's rotational phase). Nearest-vertex mean distance, subsampled."""
+    """Z-rotation of the rebuild that best aligns it to the source. A plain whole-part mean is
+    near-degenerate for the bezel (thread-dominated, flat in phase) so it drifts and leaves the
+    4-fold TABS visibly rotated. Instead register on the TAB band (sharp 4-fold datum) and let
+    the THREAD band disambiguate the 90deg ambiguity -> stable, tab-aligned orientation."""
+    rng = np.random.default_rng(0)
     sv = src.vertices
-    if len(sv) > 3000:
-        sv = sv[np.random.default_rng(0).choice(len(sv), 3000, replace=False)]
+    z = sv[:, 2]; r = np.hypot(sv[:, 0], sv[:, 1])
+    tabv = sv[(z > 3) & (z < 10) & (r > 72)]          # tabs + upper rim: strong 4-fold signal
+    thrv = sv[(z > 20) & (z < 50) & (r > 67)]         # thread: breaks the 90deg ambiguity
+    if len(tabv) == 0: tabv = sv                      # fallback (e.g. flange has no tabs)
+    if len(tabv) > 2000: tabv = tabv[rng.choice(len(tabv), 2000, replace=False)]
+    if len(thrv) > 2000: thrv = thrv[rng.choice(len(thrv), 2000, replace=False)]
     rv0 = reb.vertices
     best = (1e9, 0)
-    for deg in range(0, 360, 4):
+    for deg in range(0, 360, 2):
         a = np.radians(deg); c, s = np.cos(a), np.sin(a)
         rv = rv0.copy()
         rv[:, 0] = rv0[:, 0]*c - rv0[:, 1]*s
         rv[:, 1] = rv0[:, 0]*s + rv0[:, 1]*c
         if HAVE_SCIPY:
-            d, _ = cKDTree(rv).query(sv)
+            tree = cKDTree(rv)
+            td = float(tree.query(tabv)[0].mean())
+            hd = float(tree.query(thrv)[0].mean())
         else:
-            d = trimesh.proximity.ProximityQuery(
-                trimesh.Trimesh(rv, reb.faces, process=False)).on_surface(sv)[1]
-        m = float(d.mean())
-        if m < best[0]:
-            best = (m, deg)
+            pq = trimesh.proximity.ProximityQuery(trimesh.Trimesh(rv, reb.faces, process=False))
+            td = float(pq.on_surface(tabv)[1].mean()); hd = float(pq.on_surface(thrv)[1].mean())
+        score = 3.0 * td + hd                          # tab-weighted: lock tabs, thread disambiguates
+        if score < best[0]:
+            best = (score, deg)
     return best[1]
 
 
@@ -88,7 +97,7 @@ def process(name):
     heat.visual = trimesh.visual.ColorVisuals(heat, vertex_colors=heat_colors(d_src, TOL))
     heat.export(os.path.join(DASH, f"{name}_heat.glb"))
     src.export(os.path.join(DASH, f"{name}_src.glb"))
-    reb.export(os.path.join(DASH, f"{name}_reb.glb"))
+    reb.export(os.path.join(DASH, f"{name}_reb.glb"))           # STL-derived (khana export)
 
     diag = float(np.linalg.norm(src.bounds[1] - src.bounds[0]))
     alld = np.concatenate([d_src, d_reb])
