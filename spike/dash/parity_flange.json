@@ -1,0 +1,132 @@
+{
+  "rows": [
+    {
+      "feature": "Plate length",
+      "src": 158.975,
+      "reb": 158.98,
+      "delta": 0.005,
+      "tol": 0.3,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Plate width",
+      "src": 158.988,
+      "reb": 158.99,
+      "delta": 0.002,
+      "tol": 0.3,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Plate thickness",
+      "src": 8.68,
+      "reb": 8.68,
+      "delta": 0.0,
+      "tol": 0.2,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Corner fillet R",
+      "src": 19.974,
+      "reb": 20.0,
+      "delta": 0.026,
+      "tol": 0.5,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Bore radius",
+      "src": 71.949,
+      "reb": 71.978,
+      "delta": 0.028,
+      "tol": 0.3,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Groove peak radius",
+      "src": 74.697,
+      "reb": 74.678,
+      "delta": -0.019,
+      "tol": 0.3,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Groove peak z",
+      "src": 6.2,
+      "reb": 6.2,
+      "delta": 0.0,
+      "tol": 0.4,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Notch count",
+      "src": 4.0,
+      "reb": 4.0,
+      "delta": 0.0,
+      "tol": 0.5,
+      "unit": "",
+      "pass": true
+    },
+    {
+      "feature": "Notch depth (flat x)",
+      "src": 75.139,
+      "reb": 75.13,
+      "delta": -0.009,
+      "tol": 0.4,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Notch width",
+      "src": 10.0,
+      "reb": 10.0,
+      "delta": 0.0,
+      "tol": 0.6,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Corner hole radius",
+      "src": 2.541,
+      "reb": 2.54,
+      "delta": -0.002,
+      "tol": 0.3,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Hole position r",
+      "src": 93.338,
+      "reb": 93.338,
+      "delta": -0.0,
+      "tol": 0.5,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Counterbore radius",
+      "src": 5.135,
+      "reb": 5.139,
+      "delta": 0.005,
+      "tol": 0.4,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Counterbore depth",
+      "src": 1.6,
+      "reb": 1.8,
+      "delta": 0.2,
+      "tol": 0.5,
+      "unit": "mm",
+      "pass": true
+    }
+  ],
+  "n_pass": 14,
+  "n_total": 14
+}
