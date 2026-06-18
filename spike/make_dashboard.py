@@ -101,7 +101,25 @@ def process(name):
 
     diag = float(np.linalg.norm(src.bounds[1] - src.bounds[0]))
     alld = np.concatenate([d_src, d_reb])
+
+    # top deviation hotspots -> dashboard pins. Greedy spatial spread so the 6 pins land on 6
+    # different misses, not 6 vertices of the single worst patch. Coords are the centered-source
+    # frame (same as *_heat.glb), so they line up under the viewer's root group.
+    picks = []
+    sep = diag * 0.05
+    for i in np.argsort(d_src)[::-1]:
+        if d_src[i] < TOL:
+            break                                  # only pin real misses (>= tol)
+        p = src.vertices[i]
+        if all(np.linalg.norm(p - src.vertices[j]) > sep for j in picks):
+            picks.append(int(i))
+        if len(picks) >= 6:
+            break
+    hotspots = [{"x": round(float(src.vertices[i][0]), 2), "y": round(float(src.vertices[i][1]), 2),
+                 "z": round(float(src.vertices[i][2]), 2), "mm": round(float(d_src[i]), 2)} for i in picks]
+
     stats = {
+        "hotspots": hotspots,
         "phase_deg": phase,
         "rms_pct": round(float(np.sqrt((alld**2).mean())) / diag * 100, 3),
         "p95_pct": round(float(np.percentile(alld, 95)) / diag * 100, 3),
