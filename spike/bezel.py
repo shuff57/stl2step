@@ -8,8 +8,8 @@ Measured (source_bezel.stl): flared rim r71.5->73.5 z0..17, thin thread wall (va
 z17..53, lip to z56.9, bore r64. Thread crest r71.5 root r65.5 pitch 11.8 LEFT-hand z19..53.
 """
 from build123d import (
-    Axis, BuildLine, BuildPart, BuildSketch, Mode, Plane, Polygon, Polyline, Pos,
-    Rotation, extrude, fillet, make_face, revolve, export_step, export_stl,
+    Axis, BuildLine, BuildPart, BuildSketch, Helix, Keep, Mode, Plane, Polyline, Pos,
+    Rotation, extrude, fillet, loft, make_face, revolve, split, export_step, export_stl,
 )
 from bd_warehouse.thread import Thread
 from cad_khana.mechanism.assembly import Assembly
@@ -75,23 +75,62 @@ with BuildPart() as bodyB:
 body = bodyB.part.solids()[0]        # single Solid (so .fuse returns a Shape, not a ShapeList)
 stage(body, "stage1_body.step")                                               # STAGE 1: body only
 
-_fins = END_FIN.split(",") if "," in END_FIN else (END_FIN, END_FIN)
-# Tooth widths MEASURED from the unwrapped source tooth (measure_tooth.py): the source tooth is a
-# near-symmetric trapezoid, root width ~8.0 (valley ~3.8), crest flat ~1.5 — WIDER than the old
-# 6.0/2.0 (which left the flanks too steep). bd_warehouse's symmetric trapezoid matches once widened.
+# THREAD — tooth MEASURED from the unwrapped source (measure_tooth.py): near-symmetric trapezoid,
+# root width ~8.0 (valley ~3.8), crest flat ~1.5. Root embedded 0.5mm inside the wall (r65.0) so the
+# visible valley is the wall (r65.5) with NO coincident cylindrical face (memory: never boolean on a
+# coincident face). Two builders via BEZEL_CUSTOM_THREAD (default 1):
+#   1 = CUSTOM helix-swept thread: loft 11 profile sections/turn along a left-hand Helix, fuse turns,
+#       clip the top overhang. Gives a SQUARE START -> full crest immediately at z17.5 where the wall
+#       step exposes it, matching the source (the bd_warehouse fade left the crest ~69.5 at z18 = the
+#       lone ~2mm residual). This is also Phase-2's reusable helix-sweep primitive.
+#   0 = bd_warehouse Thread (fade ends) — the prior baseline, kept for A/B.
 APEX_W = float(os.environ.get("BEZEL_APEX_W", "1.5"))      # crest (outer) tooth width, axial
 ROOT_W = float(os.environ.get("BEZEL_ROOT_W", "8.0"))      # root (inner) tooth width, axial
-# Embed the thread root 0.5mm INSIDE the wall (root_radius < WALL_R): the visible valley is then the
-# wall (r65.5) and there is no coincident cylindrical face wall=thread-root (which made the top runout
-# sub-solid fuse to an empty/invalid solid now that the r66 lip is gone). See memory: never boolean on
-# a coincident face.
-thread = Pos(0, 0, Z0_RIB) * Rotation(0, 0, THREAD_PHASE) * \
-         Thread(apex_radius=CREST, apex_width=APEX_W, root_radius=ROOT - 0.5,
-                root_width=ROOT_W, pitch=PITCH, length=Z1_RIB - Z0_RIB,
-                hand="left", end_finishes=tuple(_fins))
-part = body
-for s in thread.solids():                                                     # fuse each thread sub-solid
-    part = part.fuse(s)                                                       # (.fuse METHOD; `+`/intersect drop compounds)
+T_ROOT = ROOT - 0.5                                        # thread root radius (embed 0.5 in wall)
+T_HEIGHT = CREST - T_ROOT                                  # radial tooth height
+T_Z0 = float(os.environ.get("BEZEL_THREAD_Z0", "17.5"))   # full crest from here (wall step exposes it)
+T_Z1 = float(os.environ.get("BEZEL_THREAD_Z1", "53.0"))   # helix top (source runs out ~z53)
+T_CLIP = float(os.environ.get("BEZEL_THREAD_CLIP", "54.0"))  # clip the profile overhang above the runout
+
+if os.environ.get("BEZEL_CUSTOM_THREAD", "0") == "1":
+    # DERISKED Phase-2 primitive (default OFF — bd_warehouse baseline is the better COMPLETE part:
+    # 99.8% cover / max 3.67mm vs this custom thread's 98.9% / 6.14mm). It DOES fix the bottom (full
+    # crest from z17.5, no fade-in) but the top FADE tail still spikes ~6mm and needs more shaping;
+    # the z16.84 shoulder transition is a separate body-meridian detail. Both belong in Phase 2.
+    # NB: the custom helix needs THREAD_PHASE=116 (not bd_warehouse's 26) to clock to the tabs.
+    # Per-TURN loft (each a full 360deg loop -> all connect at angle 0, no gaps; a single multi-turn
+    # loft self-intersects). Square BOTTOM = full crest from z17.5 immediately (fixes the fade's ~2mm
+    # bottom residual). The TOP fade lives in the TAIL of the LAST turn: height tapers 1->~0 over its
+    # final (1-FADE_U) fraction, matching the source's gradual runout while keeping the loop a full turn.
+    FADE_U = float(os.environ.get("BEZEL_THREAD_FADEU", "0.82"))   # full crest until this u of last turn
+    def _turn(z_lo, taper=False):                          # one full 360deg turn: 13 sections -> loft
+        path = Helix(pitch=PITCH, height=PITCH, radius=T_ROOT, lefthand=True)
+        with BuildPart() as tp:
+            for i in range(13):
+                u = i / 12
+                h = T_HEIGHT if not (taper and u > FADE_U) else \
+                    T_HEIGHT * max(0.04, 1 - (u - FADE_U) / (1 - FADE_U))
+                with BuildSketch(Plane(path @ u, x_dir=(0, 0, 1), z_dir=path % u)):
+                    with BuildLine():                     # -h: extend radially OUTWARD (lefthand)
+                        Polyline((ROOT_W/2, 0), (APEX_W/2, -h), (-APEX_W/2, -h),
+                                 (-ROOT_W/2, 0), close=True)
+                    make_face()
+            loft()
+        return tp.part.solids()[0].translate((0, 0, z_lo))
+    nturns = max(1, round((T_Z1 - T_Z0) / PITCH))
+    thr = None; z = T_Z0
+    for k in range(nturns):
+        s = _turn(z, taper=(k == nturns - 1)); thr = s if thr is None else thr.fuse(s); z += PITCH
+    part = body.fuse(Rotation(0, 0, THREAD_PHASE) * thr)
+else:
+    _fins = END_FIN.split(",") if "," in END_FIN else (END_FIN, END_FIN)
+    thread = Pos(0, 0, Z0_RIB) * Rotation(0, 0, THREAD_PHASE) * \
+             Thread(apex_radius=CREST, apex_width=APEX_W, root_radius=T_ROOT,
+                    root_width=ROOT_W, pitch=PITCH, length=Z1_RIB - Z0_RIB,
+                    hand="left", end_finishes=tuple(_fins))
+    part = body
+    for s in thread.solids():
+        part = part.fuse(s)
 stage(part, "stage2_thread.step")                                             # STAGE 2: body + thread
 
 # 4 bayonet tabs @ 0/90/180/270 deg. The source tab (measure: overlay_tab.py) is a TRIANGULAR
