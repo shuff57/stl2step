@@ -9,10 +9,35 @@ r71.5→73.5 over z0–12 then a FLAT shoulder to z17, NOT a straight cone to 74
 phantom r66 "lip" (the wall runs to the top at root radius; the r66 at z53–56 is just thread runout).
 
 **The user's standing goal (their words): "as long as I can give you any part and you can
-replicate the process, I'm OK with it."** They chose: finish the bezel as the reference (DONE),
-THEN generalize. So the reference is done — **the task now is to GENERALIZE.**
+replicate the process, I'm OK with it."** They chose: finish the bezel as the reference, THEN
+generalize. The body+phases are 1:1 (9/9 gate), BUT the user explicitly wants the **thread tooth
+and tabs** fixed too — the overlay still shows them off (sharp prism tabs, symmetric vs asymmetric
+tooth). So: **PHASE 1 = finish tooth + tabs (required), PHASE 2 = generalize.** Only the embossed
+text is deferred.
 
-## THE TASK — build `spike/reverse_engineer.py`
+## PHASE 1 (REQUIRED — do this FIRST) — finish the thread tooth + tabs to visual 1:1
+The per-feature gate is 9/9, BUT the overlay still shows real deviations the user wants fixed
+before generalizing. The tooth and tabs are NOT optional. Only the embossed text is deferred.
+- **Thread tooth (required):** replace the bd_warehouse symmetric trapezoid `Thread` with a swept
+  MEASURED asymmetric tooth. Source tooth (unwrapped, median over turns): flat root r65.5 (~3mm)
+  → gentle rising flank to crest r71.3 (~3.5mm) → narrow crest flat (~0.7mm) → steeper falling
+  flank (~2.5mm) back to root; one pitch = 11.8 (source helix rate ~11.75, LEFT-hand). Build a
+  closed 5–6 point sketch in the (radial,z) plane (optional ≥0.3mm crest/root fillets = analytic),
+  sweep along a left-hand `Helix(pitch=11.8, height=Z1-Z0, radius=wall)`. Embed the root slightly
+  inside the wall (no coincident-face boolean). Clip overshoot non-coplanar at z57.0 (NOT 56.9).
+  Keep `THREAD_PHASE=26`. Re-measure the unwrapped tooth (see `dbg_thread_overlay.py`) until the
+  source/rebuild flanks overlay within ~0.2mm and the z18-22 + z47-52 bands drop <1mm.
+  FALLBACK (if the asymmetric sweep is fiddly/invalid in OCCT): a SYMMETRIC custom sweep with the
+  correct crest/root widths still beats bd_warehouse because you control the end condition (no fade).
+- **Tabs (required):** the triangular prisms read as sharp fins; the source tabs are blended bumps.
+  Sweep the tab profile along a short ARC (so it follows the cylinder tangentially, not a flat
+  chord) and `fillet` the edges where the tab meets the body (~0.5–1mm, analytic/parametric) so it
+  reads as a rounded bump. Keep 4× @ 0/90/180/270, peak r~74.6, z4–8, asymmetric apex (rise z3.5→6,
+  fall 6→8). Verify: tab-zone overlay shows rounded shoulders, no sharp prism faces.
+- **Embossed "alarm.com" text + bottom tab:** DEFERRED (cosmetic, unmodeled — OK to leave).
+After Phase 1, re-run `parity_features.py` (stay 9/9) AND visually confirm the Overlay/Split panes.
+
+## PHASE 2 — GENERALIZE: build `spike/reverse_engineer.py`  (do AFTER Phase 1)
 One script that ingests ANY turned+threaded mesh and EMITS a build123d script (parametric feature
 tree), gated by the per-feature parity table. A **classical pipeline** (no ML dependency). This
 was corroborated by research + a verification teammate: **no off-the-shelf tool (CADFit,
@@ -34,15 +59,6 @@ already have it. Pipeline:
 
 Reuse the existing extractor logic (it's all proven on the bezel) — it's currently scattered
 across `parity_features.py`, `dbg_thread_overlay.py`, `dbg_tabs.py`, `bezel.py`. Consolidate.
-
-## Optional bezel polish (sub-tolerance, VISUAL only — overlay still shows these)
-The per-feature gate is 9/9, but the overlay still shows small deviations from:
-- **Thread tooth**: bd_warehouse symmetric trapezoid vs the source's ASYMMETRIC tooth (gentle
-  rise / steep fall, flat root r65.5, narrow crest r71.3). Fix = sweep a measured 5-point tooth
-  sketch along a left-hand `Helix` (replace bd_warehouse). Clip non-coplanar at z57.0 (NOT 56.9).
-- **Tabs**: sharp triangular prisms vs the source's blended bumps. Fix = sweep the tab profile
-  along a short ARC (follows the cylinder) + `fillet` the base edges (analytic, parametric).
-- **Embossed "alarm.com" text** + bottom tab: cosmetic, unmodeled, deliberately out of scope.
 
 ## Setup
 - Worktree `C:/Users/shuff/Documents/GitHub/reSHape/.worktrees/build123d-fork`, branch
@@ -84,6 +100,9 @@ Point2CAD = frozen surfaces (skip). The helix-fit we already have is the irrepla
 
 ## First steps on resume
 1. `python spike/parity_features.py` — confirm 9/9 still green (sanity).
-2. Scaffold `spike/reverse_engineer.py`: load mesh → axis → off-lug meridian → emit a revolve body
-   script; verify it reproduces the bezel body. Then add thread + tabs. Gate with parity_features.
-3. Decide the emitted-script format (a build123d .py like bezel.py, parameterized).
+2. **PHASE 1 first:** swept asymmetric thread tooth (replace bd_warehouse), then arc-swept +
+   filleted tabs. Rebuild + re-gate (`parity_features.py` stays 9/9) AND verify the dashboard
+   Overlay/Split show the tooth flanks + blended tabs matching (the user checks the overlay).
+3. **PHASE 2 (only after Phase 1 looks right):** scaffold `spike/reverse_engineer.py` — load mesh
+   → axis → off-lug meridian → emit a revolve body; verify it reproduces the bezel body; then add
+   thread + tabs; gate with parity_features. Emitted format = a parameterized build123d .py like bezel.py.
