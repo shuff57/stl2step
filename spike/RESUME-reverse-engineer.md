@@ -67,10 +67,37 @@ across `parity_features.py`, `dbg_thread_overlay.py`, `dbg_tabs.py`, `bezel.py`.
 - **Build:** `khana build spike/bezel.py` (and `spike/flange.py`).
 - **Per-feature gate (PRIMARY):** `python spike/parity_features.py` → table + `dash/parity.json` (9/9).
 - **Global Hausdorff (secondary):** `python spike/gate_bezel.py` (bezel) ; `gate_hausdorff.py <src> <reb>` (flange).
-- **Dashboard:** serve spike/ then `http://127.0.0.1:8765/dash/` (Heatmap / Overlay / Split,
-  Edges toggle, ⬇STEP, click drawing to enlarge, Feature-parity 9/9 panel). Regen:
-  `python spike/make_dashboard.py`. Server: `python -m http.server 8765 --directory <abs>/spike`.
+- **Dashboard:** serve spike/ then `http://127.0.0.1:8765/dash/` (5 view modes — Heatmap / Overlay /
+  Split / Blink / Slice — Edges toggle, ⬇STEP, click drawing to enlarge, Feature-parity 9/9 panel).
+  Regen: `python spike/make_dashboard.py`. Server: `python -m http.server 8765 --directory <abs>/spike`.
   Hard-refresh (Ctrl+Shift+R) after HTML edits — it caches. Browser scripting hook: `window.dash`.
+
+## Feedback analysis — catching & fixing errors (the dashboard loop)
+The build→gate→LOOK→fix loop lives in the dashboard. The gate (`parity_features.py`) says PASS/FAIL
+per feature; the dashboard says WHERE and WHAT so you can fix it. Five view modes, in order of how
+they're used to hunt a deviation down:
+- **Heatmap + Pins** — the source mesh colored by deviation (green = captured, red = miss) is the
+  completeness gate, made visual. **Pins**: red markers with mm labels sit on the worst-deviation
+  spots (top-6, spatially spread so they land on 6 *different* misses, not 6 corners of one patch),
+  drawn `depthTest:false` so they show THROUGH the mesh — no orbiting to hunt for red. Hotspot coords
+  come from the `d_src` (source→rebuild) distances `make_dashboard.py` already computes; they emit to
+  `dash/data.json` and the viewer pins them in the centered-source frame. First glance: "is anything
+  red, and where."
+- **Blink** — flips source↔rebuild at ONE fixed camera every 650 ms; a center badge names the current
+  frame. The eye catches any shift automatically (the Pluto-discovery "blink comparator" trick) —
+  best for spotting a small uniform offset (a phase/clock/scale error) that Split hides because your
+  eye can't register the two side-by-side parts at sub-mm.
+- **Slice** — a clipping-plane cutter (Height-Z / X / Y axis buttons + a slider) that shows the
+  source-vs-rebuild CROSS-SECTION profile at any cut, with a live "cut at … mm" readout. This is the
+  decisive tool for a feature whose error is in its *profile* (it's what pinned the tab fix: the
+  buried-base pinch and the z3.5 kink were only obvious in section — see `capture_tab_section.py`,
+  the headless twin of Slice). When a feature "looks almost right," slice through it.
+- **Overlay** (rebuild solid + source orange feature-edges) and **Split** (side-by-side, synced
+  camera) — for confirming a fix and reading overall agreement once the heatmap is green.
+Headless analogues (for measuring, not just looking): `analyze_tab.py` (heightfield), `overlay_tab.py`
++ `capture_tab_section.py` (section overlays), `measure_tooth.py` (unwrapped thread tooth),
+`dbg_thread_overlay.py` (crest alignment). Rule that held all session: **the gate can pass while a
+feature still looks wrong — always LOOK (heatmap→pins→blink→slice) before declaring 1:1.**
 
 ## Bezel model (`spike/bezel.py`) — env-tunable knobs
 `MERIDIAN` breakpoints (rim/shoulder/wall/bore-leadin); `BEZEL_PITCH=11.8` (source ~11.75);
