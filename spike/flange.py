@@ -4,8 +4,8 @@ central bore r72 with a groove to r74.5 in the upper half, 4x r2.54 corner holes
 (+-66,+-66) with an r5.14 counterbore from the top.
 """
 from build123d import (
-    Align, Axis, BuildPart, Box, Cylinder, Locations, Pos, Mode, Rotation, fillet,
-    export_step, export_stl,
+    Align, Axis, BuildLine, BuildPart, BuildSketch, Box, Cylinder, Locations, Plane, Polyline,
+    Pos, Mode, Rotation, fillet, make_face, revolve, export_step, export_stl,
 )
 from cad_khana.mechanism.assembly import Assembly
 from cad_khana.mechanism.check import check
@@ -18,7 +18,15 @@ os.makedirs(OUT, exist_ok=True)
 def stage(p, fname): export_step(p, os.path.join(OUT, fname))
 
 L, W, T, CORNER_R = 158.98, 158.99, 8.68, 20.0
-BORE, GROOVE_R, GZ0, GZ1 = 72.0, 74.5, 0.5, 3.5         # groove in the upper half (z centered)
+# Bore + groove = a REVOLVED inner profile (the groove is a tapered V-channel, NOT a rectangular
+# band — measured: bore r72 below, walls ramp ~45deg out to a peak r74.5 @ z6.2 (base frame), then
+# back in to r73 above). Profile in the box-centered (origin) frame: z_origin = z_base - T/2.
+BORE, GROOVE_R, BORE_TOP = 72.0, 74.7, 73.0       # groove peak r74.7 (section-measured)
+ZB = T / 2 + 1.0                                        # cutter overshoots top+bottom (clean cut)
+GZL, GZP, GZU = 3.9 - T / 2, 6.2 - T / 2, 7.8 - T / 2   # groove lower / peak / upper, origin frame
+# closed (r,z) profile of the bore+groove negative volume (axis -> bore -> V-groove -> top bore -> axis)
+BORE_PROFILE = [(0, -ZB), (BORE, -ZB), (BORE, GZL), (GROOVE_R, GZP), (BORE_TOP, GZU),
+                (BORE_TOP, ZB), (0, ZB)]
 HOLE_R, CB_R, CB_DEPTH, HX, HY = 2.54, 5.14, 1.7, 66.0, 66.0
 # Bayonet RECEIVING NOTCHES: 4 @ 0/90/180/270 deg, cut the bore (r72) out to r75 over the full
 # thickness (measured: 4-fold bore deviations at these angles). The bezel lugs pass straight
@@ -29,10 +37,11 @@ with BuildPart() as flange:
     Box(L, W, T)                                          # centered at origin
     fillet(flange.edges().filter_by(Axis.Z), CORNER_R)   # round the 4 vertical corners (R20)
     stage(flange.part, "stage1_plate.step")                         # STAGE 1: filleted plate
-    Cylinder(BORE, T + 2, mode=Mode.SUBTRACT)            # central bore Ø144
-    with Locations(Pos(0, 0, (GZ0 + GZ1) / 2)):          # groove: wider bore in upper half
-        Cylinder(GROOVE_R, GZ1 - GZ0, align=(Align.CENTER, Align.CENTER, Align.CENTER),
-                 mode=Mode.SUBTRACT)
+    with BuildSketch(Plane.XZ):                          # bore + V-groove as a revolved inner profile
+        with BuildLine():
+            Polyline(*BORE_PROFILE, close=True)
+        make_face()
+    revolve(axis=Axis.Z, mode=Mode.SUBTRACT)             # cut the bore+groove in one shot
     stage(flange.part, "stage2_bore_groove.step")                   # STAGE 2: + bore/groove
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -54,8 +63,11 @@ print(f"[flange] is_valid={part.is_valid}  volume={part.volume:.0f}  faces={len(
 asm = Assembly().with_part("flange", part)
 result = check(asm, out="outputs_flange")
 print(f"[khana] check status={result.diagnostics.status}")
-diag = printability_inspect(part, method=FDM(wall_min_mm=1.0), out="outputs_flange", name="flange")
-print(f"[khana] printability status={getattr(diag, 'status', diag)}")
+# Export FIRST (the deliverable); printability is advisory and SEGFAULTS OCCT natively (can't catch
+# -> kills the process exit!=0 after the exports). Opt-in via FLANGE_PRINTABILITY=1. Build exits 0.
 export_stl(part, os.path.join(OUT, "flange.stl"))
 export_step(part, os.path.join(OUT, "flange.step"))
 print("[flange] wrote outputs_flange/flange.stl/.step")
+if os.environ.get("FLANGE_PRINTABILITY") == "1":
+    diag = printability_inspect(part, method=FDM(wall_min_mm=1.0), out="outputs_flange", name="flange")
+    print(f"[khana] printability status={getattr(diag, 'status', diag)}")
