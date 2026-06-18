@@ -39,6 +39,10 @@ MERIDIAN = [(RIM_R0, 0.0), (RIM_R1, RIM_Z1), (RIM_R1, SHLD_Z), (WALL_R, STEP_Z),
 # Thread full-crest span. Source thread runs full crest ~z18..51 then runs out to the lip; the
 # bd_warehouse fade eats ~0.7 pitch at each end, so to keep full crest over z18..51 we extend the
 # rib span beyond it and let the fades fall in the buried rim (bottom) / runout (top). Env-tunable.
+# NB on the thread-bottom residual (~2mm @ z18): it's the SHOULDER->WALL transition, not the fade —
+# "raw" bottom fills z18 but exposes a worse 3mm miss at the z16.8 transition (coverage 99.8->98.3).
+# And do NOT lower Z0_RIB to chase it: translating the thread rotates the helix (~92deg/3mm) and
+# breaks the thread-vs-tab clocking. The fix lives in MERIDIAN (the shoulder/wall step), not here.
 Z0_RIB = float(os.environ.get("BEZEL_Z0_RIB", "14.0"))      # extended span: fades fall in the buried
 Z1_RIB = float(os.environ.get("BEZEL_Z1_RIB", "58.0"))      # rim (bottom) + lip runout (top) so full
 #                                                             crest covers the source's z18..51 run.
