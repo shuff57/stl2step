@@ -48,9 +48,9 @@ END_FIN = os.environ.get("BEZEL_END_FIN", "fade")          # fade|raw|square (pe
 # from z~3.5 (rim) to a peak r~74.6 at z~6, then back down to z~8, and is flat-topped ~8deg wide
 # tangentially. Modeled as a TRIANGULAR PRISM: a triangle in the (radial, z) plane (inner edge
 # buried, apex at the peak) extruded tangentially. Apex z is asymmetric (gentle rise, steeper fall).
-TAB_PEAK_R = float(os.environ.get("BEZEL_TAB_PEAK_R", "74.85"))  # apex ~74.79 slice; max that holds OD tol
+TAB_PEAK_R = float(os.environ.get("BEZEL_TAB_PEAK_R", "74.7"))   # apex (SHARP, no fillet inset); ~74.7 slice
 #   (source 0/90 tabs read 74.8, 180/270 read 74.2 -> eccentric; OD=149.07 is the AVERAGE diameter, so a
-#    uniform tab can't match both the tall-tab apex AND OD. 74.85 = highest apex that keeps OD within 0.4.)
+#    uniform tab can't match both the tall-tab apex AND OD. 74.8 = highest apex that keeps OD within 0.4.)
 TAB_Z0     = float(os.environ.get("BEZEL_TAB_Z0",     "3.3"))    # ramp start (kink lands ~z3.5 after embed)
 TAB_ZAPEX  = float(os.environ.get("BEZEL_TAB_ZAPEX",  "6.0"))    # apex z
 TAB_Z1     = float(os.environ.get("BEZEL_TAB_Z1",     "8.0"))    # ramp end z (tab rejoins rim here)
@@ -95,9 +95,10 @@ stage(part, "stage2_thread.step")                                             # 
 # z8 — so the protrusion spans the full z3.5..8. CRITICAL: the triangle's base corners must sit ON
 # the rim cone (embedded TAB_EMBED inside) at z0/z1, NOT at a deep fixed radius — a buried base
 # pinches the protrusion to z4.7..6.9 (too narrow, the old bug). Revolve through a small arc for the
-# cylinder-following mesa (kills the flat-chord "fin"); LIGHT edge fillet keeps it a crisp ramp.
+# cylinder-following mesa (kills the flat-chord "fin"). Edges are SHARP (source tab edges are crisp,
+# not rounded) -> TAB_FILLET=0 skips the fillet entirely; set >0 only if a molded edge-break is wanted.
 TAB_ARC    = float(os.environ.get("BEZEL_TAB_ARC",    "7.0"))   # tangential mesa width (deg), source ~7
-TAB_FILLET = float(os.environ.get("BEZEL_TAB_FILLET", "0.3"))   # LIGHT edge break; keep triangular ramp
+TAB_FILLET = float(os.environ.get("BEZEL_TAB_FILLET", "0.0"))   # 0 = SHARP edges (source tabs are crisp)
 rim_r = lambda zz: RIM_R0 + (RIM_R1 - RIM_R0) / RIM_Z1 * zz     # rim cone radius at height zz
 with BuildSketch(Plane.XZ) as tabsk:
     with BuildLine():
