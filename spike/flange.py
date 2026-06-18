@@ -5,7 +5,7 @@ central bore r72 with a groove to r74.5 in the upper half, 4x r2.54 corner holes
 """
 from build123d import (
     Align, Axis, BuildLine, BuildPart, BuildSketch, Box, Cylinder, Locations, Plane, Polyline,
-    Pos, Mode, Rotation, fillet, make_face, revolve, export_step, export_stl,
+    Pos, Mode, Rotation, fillet, make_face, revolve, extrude, export_step, export_stl,
 )
 from cad_khana.mechanism.assembly import Assembly
 from cad_khana.mechanism.check import check
@@ -28,14 +28,16 @@ GZL, GZP, GZU = 3.9 - T / 2, 6.2 - T / 2, 7.8 - T / 2   # groove lower / peak / 
 BORE_PROFILE = [(0, -ZB), (BORE, -ZB), (BORE, GZL), (GROOVE_R, GZP), (BORE_TOP, GZU),
                 (BORE_TOP, ZB), (0, ZB)]
 HOLE_R, CB_R, CB_DEPTH, HX, HY = 2.54, 5.14, 1.7, 66.0, 66.0
-# Bayonet RECEIVING NOTCHES: 4 @ 0/90/180/270 deg. NOT full-height boxes — measured (notch_depth.py):
-# the source notch is full depth (r75) only in the UPPER region z6..top, then RAMPS back to the bore
-# (r72) by z4, and is SOLID below z4. The old full-height box over-cut the bottom (the ~3.3mm red
-# ring @z0). Model = a revolved-arc cutter whose (r,z) profile ramps: r71 @z4 -> r75 @z6 -> r75 @top.
-NOTCH_R_IN, NOTCH_R_OUT, NOTCH_ARC = 71.0, 75.0, 15.0   # embed 1mm in bore; arc width (deg)
+# Bayonet RECEIVING NOTCHES: 4 @ 0/90/180/270 deg. The notch is a FLAT-WALLED RECTANGULAR POCKET, not
+# a cylindrical arc — section-measured (section_notchplan.py): the outer wall is a flat chord at a
+# CONSTANT x=75.13 (NOT radius r75), the pocket is 10.0mm wide (y=+-5.0), and in z it RAMPS back to the
+# bore (x71) by z4, is SOLID below z4, full depth z6.5..top. The old revolved-arc cutter (15deg wide)
+# over-cut the bore at the +-5deg edges near the top (the 6x ~2.08mm pins @r72.9,z8). Model = the same
+# (x,z) ramp profile EXTRUDED along y by +-NOTCH_HALF_W (a box, flat wall), one per notch angle.
+NOTCH_X_IN, NOTCH_X_OUT, NOTCH_HALF_W = 71.0, 75.13, 5.0   # embed 1mm in bore; flat wall x; y half-width
 NOTCH_RAMP_Z, NOTCH_FULL_Z = 4.0 - T / 2, 6.0 - T / 2   # ramp start / full-depth start (origin frame)
-NOTCH_PROFILE = [(NOTCH_R_IN, NOTCH_RAMP_Z), (NOTCH_R_IN, T / 2 + 1), (NOTCH_R_OUT, T / 2 + 1),
-                 (NOTCH_R_OUT, NOTCH_FULL_Z)]            # closed via the slanted ramp edge back to start
+NOTCH_PROFILE = [(NOTCH_X_IN, NOTCH_RAMP_Z), (NOTCH_X_IN, T / 2 + 1), (NOTCH_X_OUT, T / 2 + 1),
+                 (NOTCH_X_OUT, NOTCH_FULL_Z)]            # closed via the slanted ramp edge back to start
 
 with BuildPart() as flange:
     Box(L, W, T)                                          # centered at origin
@@ -56,15 +58,15 @@ with BuildPart() as flange:
     stage(flange.part, "stage3_holes.step")                         # STAGE 3: + corner holes
 
 part = flange.part
-# 4 bayonet receiving notches @ 0/90/180/270 deg: a RAMPED slot (revolve the (r,z) profile through
-# NOTCH_ARC so it follows the bore), centered on each angle, cut from the flange.
+# 4 bayonet receiving notches @ 0/90/180/270 deg: a RAMPED flat-walled box (extrude the (x,z) ramp
+# profile along y by +-NOTCH_HALF_W so the outer wall is a flat chord at x=NOTCH_X_OUT), cut at each angle.
 with BuildPart() as ncut:
     with BuildSketch(Plane.XZ):
         with BuildLine():
             Polyline(*NOTCH_PROFILE, close=True)
         make_face()
-    revolve(axis=Axis.Z, revolution_arc=NOTCH_ARC)
-notch0 = Rotation(0, 0, -NOTCH_ARC / 2) * ncut.part.solids()[0]     # center the arc on 0deg
+    extrude(amount=NOTCH_HALF_W, both=True)            # extrude +-y -> flat side walls @ y=+-half_w
+notch0 = ncut.part.solids()[0]                          # already centered on the +x (0deg) axis
 for k in range(4):
     part = part.cut(Rotation(0, 0, k * 90) * notch0)
 stage(part, "stage4_final.step")                                    # STAGE 4: + notches (final)

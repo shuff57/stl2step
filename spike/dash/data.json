@@ -1,6 +1,6 @@
 {
   "tol_mm": 1.0,
-  "version": 1781825454,
+  "version": 1781826388,
   "parts": {
     "bezel": {
       "hotspots": [
@@ -79,51 +79,14 @@
       ]
     },
     "flange": {
-      "hotspots": [
-        {
-          "x": 72.64,
-          "y": -6.29,
-          "z": 7.98,
-          "mm": 2.08
-        },
-        {
-          "x": 72.63,
-          "y": 6.42,
-          "z": 7.98,
-          "mm": 2.08
-        },
-        {
-          "x": 6.41,
-          "y": -72.64,
-          "z": 7.98,
-          "mm": 2.07
-        },
-        {
-          "x": 6.28,
-          "y": 72.66,
-          "z": 7.98,
-          "mm": 2.07
-        },
-        {
-          "x": -6.31,
-          "y": -72.66,
-          "z": 7.98,
-          "mm": 2.07
-        },
-        {
-          "x": -6.43,
-          "y": 72.64,
-          "z": 7.98,
-          "mm": 2.07
-        }
-      ],
+      "hotspots": [],
       "phase_deg": 0,
-      "rms_pct": 0.133,
+      "rms_pct": 0.092,
       "p95_pct": 0.178,
-      "max_mm": 2.08,
-      "coverage_pct": 98.1,
-      "uncaptured_pct": 1.9,
-      "pass": false,
+      "max_mm": 0.4,
+      "coverage_pct": 100.0,
+      "uncaptured_pct": 0.0,
+      "pass": true,
       "features": [
         {
           "type": "frame",
