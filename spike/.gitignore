@@ -1,0 +1,4 @@
+# khana build artifacts (regenerate with `khana build spike/<part>.py`)
+outputs_bezel/
+outputs_flange/
+outputs/
