@@ -48,11 +48,13 @@ END_FIN = os.environ.get("BEZEL_END_FIN", "fade")          # fade|raw|square (pe
 # from z~3.5 (rim) to a peak r~74.6 at z~6, then back down to z~8, and is flat-topped ~8deg wide
 # tangentially. Modeled as a TRIANGULAR PRISM: a triangle in the (radial, z) plane (inner edge
 # buried, apex at the peak) extruded tangentially. Apex z is asymmetric (gentle rise, steeper fall).
-TAB_PEAK_R = float(os.environ.get("BEZEL_TAB_PEAK_R", "74.75"))  # apex pre-fillet; ~74.65 after 0.3 round
-TAB_Z0     = float(os.environ.get("BEZEL_TAB_Z0",     "3.5"))    # ramp start z (tab leaves rim here)
+TAB_PEAK_R = float(os.environ.get("BEZEL_TAB_PEAK_R", "74.85"))  # apex ~74.79 slice; max that holds OD tol
+#   (source 0/90 tabs read 74.8, 180/270 read 74.2 -> eccentric; OD=149.07 is the AVERAGE diameter, so a
+#    uniform tab can't match both the tall-tab apex AND OD. 74.85 = highest apex that keeps OD within 0.4.)
+TAB_Z0     = float(os.environ.get("BEZEL_TAB_Z0",     "3.3"))    # ramp start (kink lands ~z3.5 after embed)
 TAB_ZAPEX  = float(os.environ.get("BEZEL_TAB_ZAPEX",  "6.0"))    # apex z
 TAB_Z1     = float(os.environ.get("BEZEL_TAB_Z1",     "8.0"))    # ramp end z (tab rejoins rim here)
-TAB_EMBED  = float(os.environ.get("BEZEL_TAB_EMBED",  "0.4"))    # base corners sit this far INSIDE rim
+TAB_EMBED  = float(os.environ.get("BEZEL_TAB_EMBED",  "0.15"))   # base corners just INSIDE rim (sharp kink)
 # Thread start-phase RELATIVE TO the tabs. The tabs are fixed at 0/90/180/270; the helix start
 # angle is a real measured DOF the rigid parity gate can't recover (rotating the whole part moves
 # both tabs and thread together). MEASURED ~26deg: the source thread starts 26deg off the tabs, so
