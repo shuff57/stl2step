@@ -1,12 +1,14 @@
 """Per-feature gate for the AUTO-EMITTED reconstruction (outputs_reb/reb.stl) vs source_bezel.stl,
 reusing parity_features' extractors. Proves the generalized pipeline emits a 1:1 part, not just a
 valid one. Run: PYTHONUTF8=1 python -u spike/gate_reb.py"""
-import os, numpy as np
+import os, sys, numpy as np
 from parity_features import load_centered, feats, ROWS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-src = feats(load_centered(os.path.join(HERE, "source_bezel.stl")))
+ref = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "source_bezel.stl")
+src = feats(load_centered(ref))
 reb = feats(load_centered(os.path.join(HERE, "outputs_reb", "reb.stl")))
+print(f"reference: {os.path.basename(ref)}")
 print(f"{'FEATURE':22} {'SOURCE':>9} {'REBUILD':>9} {'Δ':>8}  TOL   PASS")
 npass = 0
 for label, k, tol, u in ROWS:

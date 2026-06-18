@@ -7,20 +7,25 @@ from bd_warehouse.thread import Thread
 import os
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs_reb"); os.makedirs(OUT, exist_ok=True)
 
+def uni(part, s):                                  # robust union: keep the largest solid if a buried
+    f = part.fuse(s)                               # sub-piece (e.g. a fade tip) lands disjoint
+    sl = f.solids() if hasattr(f, "solids") else [f]
+    return max(sl, key=lambda x: x.volume) if len(sl) else f
+
 # ---- body (revolve the measured meridian) ----
-MERIDIAN = [(71.53, 0.05), (73.51, 13.00), (73.41, 18.00), (65.61, 18.50), (65.62, 26.50), (65.63, 38.00), (65.61, 50.00), (65.63, 56.89), (64.07, 56.89), (63.89, 18.50), (65.92, 18.00), (66.36, 17.50), (65.51, 17.00), (65.60, 16.50), (64.41, 16.00), (67.56, 0.05)]
+MERIDIAN = [(71.53, 0.05), (73.51, 13.00), (73.41, 18.00), (65.61, 18.50), (65.62, 26.50), (65.63, 38.00), (65.61, 50.00), (65.63, 56.89), (64.34, 56.89), (64.00, 56.00), (64.00, 18.00), (64.44, 17.00), (64.17, 16.00), (65.83, 8.00), (67.12, 5.50), (67.68, 0.05)]
 with BuildPart() as bodyB:
     with BuildSketch(Plane.XZ):
         with BuildLine():
             Polyline(*MERIDIAN, close=True)
         make_face()
     revolve(axis=Axis.Z)
-part = bodyB.part.solids()[0]
+part = max(bodyB.part.solids(), key=lambda s: s.volume)   # robust to a noisy meridian splitting solids
 
 # ---- thread (bd_warehouse helical Thread, fitted; root embedded 0.5 in the wall) ----
 # Extend the rib BELOW the visible start (z0 - 1 pitch) so the bottom fade buries behind the rim,
 # and END it just under the part top so it never overshoots the height. Fades fall in buried/runout.
-PITCH = 11.746; CREST = 71.06; T_ROOT = 65.71 - 0.5; HTOP = 56.94
+PITCH = 11.746; CREST = 71.06; T_ROOT = 65.7 - 0.5; HTOP = 56.94
 ROOT_W, CREST_W = 7.99, 1.53
 T_Z0 = 18.5; THREAD_PHASE = float(os.environ.get("THREAD_PHASE", "0"))
 Z_START = T_Z0 - PITCH
@@ -29,7 +34,7 @@ thread = Pos(0, 0, Z_START) * Rotation(0, 0, THREAD_PHASE) * Thread(
     pitch=PITCH, length=(HTOP - 0.5) - Z_START, hand="left",
     end_finishes=("fade", "fade"))
 for s in thread.solids():
-    part = part.fuse(s)
+    part = uni(part, s)
 
 # ---- tabs (revolve a ramp profile through a small arc, fitted) ----
 TAB_CENTERS = [89, 179, 270, 360]; PEAK = 74.38   # sharp apex (no fillet inset)
@@ -41,7 +46,7 @@ with BuildSketch(Plane.XZ) as tabsk:               # base embedded 2mm inside th
     make_face()
 tabwedge = Rotation(0, 0, -TAB_ARC / 2) * revolve(tabsk.sketch, axis=Axis.Z, revolution_arc=TAB_ARC)
 for c in TAB_CENTERS:
-    part = part.fuse(Rotation(0, 0, c) * tabwedge)
+    part = uni(part, Rotation(0, 0, c) * tabwedge)
 
 print(f"[reb] valid={part.is_valid} vol={part.volume:.0f} faces={len(part.faces())} solids={len(part.solids())}")
 export_step(part, os.path.join(OUT, "reb.step")); export_stl(part, os.path.join(OUT, "reb.stl"))

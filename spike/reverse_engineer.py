@@ -58,12 +58,15 @@ def offlug_outer(z, r, a, zc, dz=0.5, nb=36, across=50):
 
 
 def inner_radius(z, r, a, zc, dz=0.5):
-    """Bore (inner) radius at height zc — a low percentile of r (12th; 5th over-reads inner noise)."""
+    """Bore (inner) radius at height zc = the median of the TIGHT lowest-radius cluster (within 1.5mm
+    of the min). A loose low-percentile catches the step face / wall near the shoulder and makes the
+    inner meridian zigzag -> a self-intersecting revolve. The tight cluster isolates the bore."""
     s = (z >= zc - dz) & (z < zc + dz)
     if s.sum() <= 30:
         return np.nan
-    rr = r[s]; lo = rr[rr < np.percentile(rr, 35)]        # the inner (bore) cluster -> its median
-    return float(np.median(lo)) if len(lo) else float(np.percentile(rr, 12))
+    rr = r[s]; rmin = np.percentile(rr, 2)
+    bore = rr[rr < rmin + 1.5]
+    return float(np.median(bore)) if len(bore) > 5 else float(rmin)
 
 
 def extract_meridian(z, r, a, H, thread_band):
@@ -174,13 +177,18 @@ def tab_zprofile(z, r, a, ctr, rim_r, dang=1.5):
 
 
 def thread_extent(z, r, a, H):
-    """z-range of the thread: detected by radial OSCILLATION (per-z outer spans crest->root by angle),
-    which the smooth rim and the localized tabs lack. (The rim flare is TALLER than the thread crest,
-    so a height threshold would wrongly catch it — variance is the robust discriminant.)"""
+    """z-range of the thread = where the wall is (a) BELOW the rim flare by a margin AND (b) radially
+    OSCILLATING (crest<->root by angle). Both are needed: 'below rim' excludes the rim/shoulder and
+    the TABS (which sit AT/above the rim, even tall ones); 'oscillating' excludes the bare wall above
+    the thread runout. (A spread-only test wrongly catches tall tabs; a height-only test catches the
+    rim, which is TALLER than the thread crest.)"""
     zg = np.arange(1.0, H, 0.5)
-    spread = np.array([(np.nan_to_num(offlug_outer(z, r, a, zz, across=95), nan=0)
-                        - np.nan_to_num(offlug_outer(z, r, a, zz, across=15), nan=0)) for zz in zg])
-    full = zg[spread > 3.0]
+    med = np.array([np.nan_to_num(offlug_outer(z, r, a, zz, across=50), nan=0) for zz in zg])
+    hi = np.array([np.nan_to_num(offlug_outer(z, r, a, zz, across=95), nan=0) for zz in zg])
+    lo = np.array([np.nan_to_num(offlug_outer(z, r, a, zz, across=15), nan=0) for zz in zg])
+    rim_flat = float(np.nanmax(med))
+    is_thread = (med < rim_flat - 3.0) & ((hi - lo) > 2.0)
+    full = zg[is_thread]
     return (round(float(full.min()), 1), round(float(full.max()), 1)) if len(full) else (0.35 * H, 0.85 * H)
 
 
@@ -197,6 +205,11 @@ from bd_warehouse.thread import Thread
 import os
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs_reb"); os.makedirs(OUT, exist_ok=True)
 
+def uni(part, s):                                  # robust union: keep the largest solid if a buried
+    f = part.fuse(s)                               # sub-piece (e.g. a fade tip) lands disjoint
+    sl = f.solids() if hasattr(f, "solids") else [f]
+    return max(sl, key=lambda x: x.volume) if len(sl) else f
+
 # ---- body (revolve the measured meridian) ----
 MERIDIAN = [{mlines}]
 with BuildPart() as bodyB:
@@ -205,7 +218,7 @@ with BuildPart() as bodyB:
             Polyline(*MERIDIAN, close=True)
         make_face()
     revolve(axis=Axis.Z)
-part = bodyB.part.solids()[0]
+part = max(bodyB.part.solids(), key=lambda s: s.volume)   # robust to a noisy meridian splitting solids
 
 # ---- thread (bd_warehouse helical Thread, fitted; root embedded 0.5 in the wall) ----
 # Extend the rib BELOW the visible start (z0 - 1 pitch) so the bottom fade buries behind the rim,
@@ -219,7 +232,7 @@ thread = Pos(0, 0, Z_START) * Rotation(0, 0, THREAD_PHASE) * Thread(
     pitch=PITCH, length=(HTOP - 0.5) - Z_START, hand="{thread["hand"]}",
     end_finishes=("fade", "fade"))
 for s in thread.solids():
-    part = part.fuse(s)
+    part = uni(part, s)
 
 # ---- tabs (revolve a ramp profile through a small arc, fitted) ----
 TAB_CENTERS = {tabs["centers"]}; PEAK = {round(tabs["peak_r"] - 0.35, 2)}   # sharp apex (no fillet inset)
@@ -231,7 +244,7 @@ with BuildSketch(Plane.XZ) as tabsk:               # base embedded 2mm inside th
     make_face()
 tabwedge = Rotation(0, 0, -TAB_ARC / 2) * revolve(tabsk.sketch, axis=Axis.Z, revolution_arc=TAB_ARC)
 for c in TAB_CENTERS:
-    part = part.fuse(Rotation(0, 0, c) * tabwedge)
+    part = uni(part, Rotation(0, 0, c) * tabwedge)
 
 print(f"[reb] valid={{part.is_valid}} vol={{part.volume:.0f}} faces={{len(part.faces())}} solids={{len(part.solids())}}")
 export_step(part, os.path.join(OUT, "reb.step")); export_stl(part, os.path.join(OUT, "reb.stl"))
