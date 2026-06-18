@@ -48,11 +48,11 @@ END_FIN = os.environ.get("BEZEL_END_FIN", "fade")          # fade|raw|square (pe
 # from z~3.5 (rim) to a peak r~74.6 at z~6, then back down to z~8, and is flat-topped ~8deg wide
 # tangentially. Modeled as a TRIANGULAR PRISM: a triangle in the (radial, z) plane (inner edge
 # buried, apex at the peak) extruded tangentially. Apex z is asymmetric (gentle rise, steeper fall).
-TAB_IN_R   = float(os.environ.get("BEZEL_TAB_IN_R",   "70.0"))   # buried inner edge (< rim radius)
-TAB_PEAK_R = float(os.environ.get("BEZEL_TAB_PEAK_R", "75.0"))   # apex pre-fillet; ~74.6 after 0.3 round
-TAB_Z0     = float(os.environ.get("BEZEL_TAB_Z0",     "3.5"))    # ramp start z
+TAB_PEAK_R = float(os.environ.get("BEZEL_TAB_PEAK_R", "74.75"))  # apex pre-fillet; ~74.65 after 0.3 round
+TAB_Z0     = float(os.environ.get("BEZEL_TAB_Z0",     "3.5"))    # ramp start z (tab leaves rim here)
 TAB_ZAPEX  = float(os.environ.get("BEZEL_TAB_ZAPEX",  "6.0"))    # apex z
-TAB_Z1     = float(os.environ.get("BEZEL_TAB_Z1",     "8.0"))    # ramp end z
+TAB_Z1     = float(os.environ.get("BEZEL_TAB_Z1",     "8.0"))    # ramp end z (tab rejoins rim here)
+TAB_EMBED  = float(os.environ.get("BEZEL_TAB_EMBED",  "0.4"))    # base corners sit this far INSIDE rim
 # Thread start-phase RELATIVE TO the tabs. The tabs are fixed at 0/90/180/270; the helix start
 # angle is a real measured DOF the rigid parity gate can't recover (rotating the whole part moves
 # both tabs and thread together). MEASURED ~26deg: the source thread starts 26deg off the tabs, so
@@ -88,18 +88,19 @@ for s in thread.solids():                                                     # 
     part = part.fuse(s)                                                       # (.fuse METHOD; `+`/intersect drop compounds)
 stage(part, "stage2_thread.step")                                             # STAGE 2: body + thread
 
-# 4 bayonet tabs @ 0/90/180/270 deg. The source tab (measure: diag_tabshape.py) is a TRIANGULAR
-# RAMP in z — peak r74.6 @ z6, rise z3.5->6, fall 6->8 — with a flat-topped MESA tangentially
-# (~6.5deg wide). The original "sharp fin" defect was the FLAT-CHORD prism (extrude along Y), NOT
-# the triangular profile: the source profile IS triangular and must stay crisp. So: revolve the
-# triangle through a small arc (gives the cylinder-following mesa, kills the flat chord) and apply
-# only a LIGHT edge fillet (a molded part isn't a razor edge) — enough to break the knife edge,
-# small enough that the silhouette stays a triangular ramp, NOT a smoothed bump.
-TAB_ARC    = float(os.environ.get("BEZEL_TAB_ARC",    "7.0"))   # tangential mesa width (deg), source ~6.5
+# 4 bayonet tabs @ 0/90/180/270 deg. The source tab (measure: overlay_tab.py) is a TRIANGULAR
+# RAMP in z: it LEAVES the rim cone at z3.5, spikes to a peak r74.7 @ z6, then REJOINS the rim at
+# z8 — so the protrusion spans the full z3.5..8. CRITICAL: the triangle's base corners must sit ON
+# the rim cone (embedded TAB_EMBED inside) at z0/z1, NOT at a deep fixed radius — a buried base
+# pinches the protrusion to z4.7..6.9 (too narrow, the old bug). Revolve through a small arc for the
+# cylinder-following mesa (kills the flat-chord "fin"); LIGHT edge fillet keeps it a crisp ramp.
+TAB_ARC    = float(os.environ.get("BEZEL_TAB_ARC",    "7.0"))   # tangential mesa width (deg), source ~7
 TAB_FILLET = float(os.environ.get("BEZEL_TAB_FILLET", "0.3"))   # LIGHT edge break; keep triangular ramp
+rim_r = lambda zz: RIM_R0 + (RIM_R1 - RIM_R0) / RIM_Z1 * zz     # rim cone radius at height zz
 with BuildSketch(Plane.XZ) as tabsk:
     with BuildLine():
-        Polyline((TAB_IN_R, TAB_Z0), (TAB_PEAK_R, TAB_ZAPEX), (TAB_IN_R, TAB_Z1), close=True)
+        Polyline((rim_r(TAB_Z0) - TAB_EMBED, TAB_Z0), (TAB_PEAK_R, TAB_ZAPEX),
+                 (rim_r(TAB_Z1) - TAB_EMBED, TAB_Z1), close=True)
     make_face()
 tabwedge = revolve(tabsk.sketch, axis=Axis.Z, revolution_arc=TAB_ARC)
 if TAB_FILLET > 0:

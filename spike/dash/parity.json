@@ -3,8 +3,8 @@
     {
       "feature": "Rim flare slope",
       "src": 0.165,
-      "reb": 0.17,
-      "delta": 0.004,
+      "reb": 0.167,
+      "delta": 0.002,
       "tol": 0.02,
       "unit": "/mm",
       "pass": true
@@ -12,8 +12,8 @@
     {
       "feature": "Rim flat radius",
       "src": 73.514,
-      "reb": 73.501,
-      "delta": -0.013,
+      "reb": 73.502,
+      "delta": -0.012,
       "tol": 0.2,
       "unit": "mm",
       "pass": true
@@ -21,8 +21,8 @@
     {
       "feature": "Wall root radius",
       "src": 64.173,
-      "reb": 64.072,
-      "delta": -0.101,
+      "reb": 64.074,
+      "delta": -0.1,
       "tol": 0.3,
       "unit": "mm",
       "pass": true
@@ -30,8 +30,8 @@
     {
       "feature": "Thread crest radius",
       "src": 71.309,
-      "reb": 71.355,
-      "delta": 0.046,
+      "reb": 71.357,
+      "delta": 0.047,
       "tol": 0.3,
       "unit": "mm",
       "pass": true
@@ -57,8 +57,8 @@
     {
       "feature": "Lug peak radius",
       "src": 74.69,
-      "reb": 74.647,
-      "delta": -0.043,
+      "reb": 74.684,
+      "delta": -0.006,
       "tol": 0.3,
       "unit": "mm",
       "pass": true
@@ -75,8 +75,8 @@
     {
       "feature": "Outer diameter",
       "src": 149.071,
-      "reb": 149.136,
-      "delta": 0.065,
+      "reb": 149.166,
+      "delta": 0.095,
       "tol": 0.4,
       "unit": "mm",
       "pass": true
