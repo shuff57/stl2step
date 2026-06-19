@@ -24,6 +24,24 @@ saddle", the feature-locked-correspondence plan) is **VOID**. Root cause found a
 - NEXT: the open MOUTH (z<~14): saddle-horn flare (y->89), 2 side clip-ears (x->96), sealing lip. Then 11/11.
 - bezel(9/9)/flange(14/14) untouched (turned/prismatic paths don't use duct_loops_at).
 
+## MOUTH plan (the remaining residual — the goal's "compound/residual" open problem #3)
+`spike/diag_mouthouter.py` shows the mouth is NOT loftable as closed double-wall sections — the cross-
+section topology CHANGES through z (nloops 1@z0.5 -> 3@z4 [floor + 2 detached flanges] -> 2@z6-12 -> clean
+double-wall @z16). Below z~14 the shell is OPEN at the top-center (the saddle dip is the mouth opening) and
+the walls read as thin RIBBONS, not area loops. So a closed-section loft is the wrong tool here (this is
+precisely why it's the unsolved residual). Features to build (catalog §6 + cat_mouth_*.png), half-model
+x>=0 then mirror about x=0 (symmetry median 0.10mm, CATALOG §2):
+  1. EARS/FLANGES: two tall side flanges, outer |x|->96.4 & y->118.7 at z0-4, tapering into the saddle
+     shoulders by z~14. Drives bbox X (-10.4) and the low-z bbox Y. Model as a swept/lofted wall on each
+     side, or as a solid lobe shelled 2mm.
+  2. CLIP NOTCH: a rectangular bayonet pocket on each flange at |x|~70, radial depth ~12-13mm, y~-25..0,
+     mouth band only. A box CUT.
+  3. SEALING LIP: inner ring at the trough floor, z~5-13.5, ~2.5mm wall, ~128mm wide, follows the floor arc.
+  4. OPEN TROUGH wall: the 2mm U-wall between floor and flanges; top-center stays OPEN.
+Likely cleanest recipe: loft a CLOSED outer envelope z0->14 (chord across the open top) into the existing
+body outer loft; same for an inner (outer offset 2mm); subtract -> shell; then CUT the open top region and
+the clip notches; add the lip as a separate revolve/loft. Validate with measure_raw3d (raw-3D, NOT to_2D).
+
 ---
 # (historical) Handoff — lofted DUCT, folded into reverse_engineer.py (body 1:1, 9/11; mouth deferred)
 
