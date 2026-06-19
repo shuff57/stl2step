@@ -140,17 +140,6 @@ def feature_solid(zsecs, N=240, straddle=True):
     return out
 
 
-# ---- BODY: closed annulus loft, kept as separate fat OUTER + INNER solids (subtract once at the end) ----
-blv, bo, bi = [], [], []
-for f in RE.DUCT_LEVELS_FRAC:
-    z = f * H; o, i = RE.duct_loops_at(m, z)
-    if o is None: continue
-    blv.append(round(z, 2)); bo.append(RE.uniform_arcs(o)); bi.append(RE.uniform_arcs(i))
-body_outer = solid(loft([arcsec(z, a) for z, a in zip(blv, bo)], ruled=True))
-body_inner = solid(loft([arcsec(z, a) for z, a in zip(blv, bi)], ruled=True))
-print(f"body O/I: vol={body_outer.volume:.0f}/{body_inner.volume:.0f} zlevels={blv[0]}..{blv[-1]}")
-
-
 def split_caps(loop, N=160):
     """Split a thin wall ribbon at its 2 mutually-farthest points (the ribbon's real wall-end caps) into
     OUTER + INNER face polylines, each arc-length resampled. OUTER = the side whose chord-closed polygon has
@@ -178,13 +167,24 @@ def thin_loops(z):
     return out
 
 
+# ---- BODY: closed annulus loft (clean only at z>=15), kept as fat OUTER + INNER solids (subtract at the end) ----
+blv, bo, bi = [], [], []
+for f in RE.DUCT_LEVELS_FRAC:
+    z = f * H; o, i = RE.duct_loops_at(m, z)
+    if o is None: continue
+    blv.append(round(z, 2)); bo.append(RE.uniform_arcs(o)); bi.append(RE.uniform_arcs(i))
+body_outer = solid(loft([arcsec(z, a) for z, a in zip(blv, bo)], ruled=True))
+body_inner = solid(loft([arcsec(z, a) for z, a in zip(blv, bi)], ruled=True))
+print(f"body O/I: vol={body_outer.volume:.0f}/{body_inner.volume:.0f} zlevels={blv[0]}..{blv[-1]}")
+
+
 # ---- MOUTH: fat OUTER-D / INNER-D prisms per (z, loop). Each loop's outer-face region (closed by a chord
 # at its 2 caps) is a FAT prism; fusing fat prisms welds cleanly (no thin-wall cap slivers). Open mouth stays
 # open because regions exist ONLY where a wall loop exists. duct = (body_outer + mouth_outerD) - (body_inner
 # + mouth_innerD): one subtract of two clean fat solids -> a watertight 2mm duct across the open<->closed seam.
-MZ = list(np.arange(0.5, 13.01, 1.0))                       # open-mouth band; body loft owns z>=15.7
+MZ = list(np.arange(0.5, 14.01, 1.0))                       # open-mouth band up to the near-closed sections (z14)
 OVL = 0.6                                                   # z-overlap so adjacent prisms interpenetrate -> weld
-ZTOP = 17.0                                                 # extend topmost mouth prisms up to overlap body
+ZTOP = 16.0  # top prism (z14 near-annulus profile) meets body @15.7
 outers, inners, ears = [body_outer], [body_inner], []
 zthin = [z for z in MZ if thin_loops(z)]
 for k, z in enumerate(MZ):
@@ -222,7 +222,8 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_Sewing
 from build123d import Solid, export_step
 from OCP.TopoDS import TopoDS
 w = duct.wrapped
-uni = ShapeUpgrade_UnifySameDomain(w, True, True, True); uni.Build(); w = uni.Shape()  # merge coplanar faces
+if os.environ.get("UNIFY", "1") == "1":
+    uni = ShapeUpgrade_UnifySameDomain(w, True, True, True); uni.Build(); w = uni.Shape()  # merge coplanar faces
 sew = BRepBuilderAPI_Sewing(0.05, True, True, True, False); sew.Add(w); sew.Perform()  # stitch seam gaps
 w = sew.SewedShape()
 sf = ShapeFix_Shape(w); sf.SetPrecision(0.05); sf.SetMaxTolerance(0.2); sf.Perform(); w = sf.Shape()
