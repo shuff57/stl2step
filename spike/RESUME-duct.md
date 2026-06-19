@@ -1,4 +1,45 @@
-# Handoff — lofted DUCT: BODY 1:1 @0.23mm + MOUTH folded in (ears+open-top, 11/11); residual = mangled ears/notches
+# Handoff — lofted DUCT: BODY 1:1 + MOUTH SOLVED 1:1 (spike/mouth_feat2.py); transition cracked
+
+## ★★★ UPDATE 15 (2026-06-19) — MOUTH SOLVED 1:1. The open<->closed transition is CRACKED. spike/mouth_feat2.py
+The cardinal fix: **don't loft/skin across the open<->closed topology change — model the mouth as DISCRETE
+features and FUSE.** Whole part is now 1:1 BOTH directions: src->reb & reb->src whole p95 0.60-0.73mm,
+cov@2mm 99.0-99.5%; MOUTH z0-14 p95 2.72/1.10mm, cov 93.3/97.8% (was 3.5-5.3 / 80-86%); body unchanged
+(0.06mm, 99.8%). Single VALID closed BREP solid (`final: valid=True`) -> valid STEP (`outputs_reb/_m6.step`).
+Bayonet step + clean ear tips reproduced 1:1 at z=3 (`diag_m6_sec.png`). bezel(9/9)/flange(14/14) untouched
+(reverse_engineer.py NOT modified; turned/prismatic paths don't use this).
+
+HOW (the recipe that worked, after many that didn't):
+- The mouth section TOPOLOGY (probe_feat.py): z0-2 ONE merged ribbon (trough+ears joined at base) ->
+  z3-4 THREE loops (floor TROUGH + 2 EAR fins w/ bayonet step) -> z6-12 TWO (TROUGH + big-U upper saddle)
+  -> z13+ closed ANNULUS (the body). EVERY prior loft/skin smeared across these = the cardinal RE error.
+- Each thin section-ribbon IS a wall cross-section. Build per (z, loop), EXTRUDE (robust where loft
+  'command not done's), fuse. NO loft ever spans the open<->closed change — the boolean union does the merge.
+- Watertight needs FAT solids, not thin shells: for x=0-straddling loops (trough/bigU/base) build
+  fat OUTER-D (outer face + chord) and INNER-D prisms; OUTER = body_outer_loft + all outer-D; INNER =
+  body_inner_loft + all inner-D; duct = OUTER.cut(INNER) (ONE subtract of two clean fat solids). The 2 EARS
+  are free-standing fins (their inner cavity is isolated -> cutting them breaks watertight), so build each
+  EAR as a DIRECT thin-ribbon solid (+1.5mm z to bridge base & bigU) and FUSE onto the cut duct.
+- split_caps: split a ribbon at its 2 mutually-FARTHEST points (the real wall-end caps); OUTER = the side
+  whose chord-closed polygon has the LARGER AREA (guarantees outer-D contains inner-D -> never a hole).
+- clean_face: shapely buffer(0) repairs the chord-closed inner curve ('command not done' otherwise).
+- thin_loops filter (area < 8*perimeter): excludes the FAT body-annulus loops at z>=13 (filling those = a
+  solid disk = interior phantom, the 30mm reb->src ghost). z-OVL 0.6 so adjacent prisms interpenetrate->weld.
+- Final repair: ShapeUpgrade_UnifySameDomain + BRepBuilderAPI_Sewing(0.05) + ShapeFix_Shape + ShapeFix_Solid
+  -> valid closed solid.
+
+KNOWN RESIDUAL (cosmetic): the STL tessellation has ~80 open edges at the mouth<->body seam z15.7-17 (the
+saddle-profile mouth prisms overshoot into the annulus body with a slightly mismatched profile). The BREP/STEP
+is a VALID closed solid (watertight in CAD terms); only the triangulation slivers there. CLEAN FIX if a
+perfect mesh is needed: replace the mouth-prism overshoot with a fat-closed-loop LOFT from the topmost mouth
+outer-D/inner-D (z~12) to the body bottom annulus loop (z15.7) — fat closed-loop lofts are robust (the body
+lofts fine); that gives a matching transition surface instead of an overlap-mismatch. NEXT: fold mouth_feat2.py
+into reverse_engineer.py's lofted emit (replace the mouth_plug path), then re-gate 11/11. Diags: mouth_feat2.py
+(the build), probe_feat.py (topology map), diag_m6.py (z-overlay + residual). Superseded: mouth_build5.py,
+mouth_plug/MOUTH_LEVELS in reverse_engineer.py.
+
+---
+
+# (prior) Handoff — lofted DUCT: BODY 1:1 @0.23mm + MOUTH folded in (ears+open-top, 11/11); residual = mangled ears/notches
 
 ## ★ UPDATE 14 (2026-06-19) — mouth ears/notches MANGLED (filled-plug smears them); CORRECT method validated, OCCT generation is the blocker
 User feedback: "general shape is good, but the base and tabbed ear features are mangled." Correct — the
