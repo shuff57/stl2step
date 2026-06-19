@@ -228,14 +228,25 @@ def runs_circular(above):
 
 
 def classify_body(m):
-    """prismatic (square/rect plate) vs turned (round body): the mid-height plan outline of a square
-    plate spans half-width..half-diagonal (max/min ~ sqrt(2)=1.41); a turned body is ~constant radius."""
-    zmid = float((m.bounds[0, 2] + m.bounds[1, 2]) / 2)
+    """Pick the part-type-library builder for a mesh. The outer-outline max/min radius ratio at several
+    heights is the discriminator:
+      - LOFTED  (transition duct): the cross-section MORPHS with z (saddle->circle) -> ratio VARIES a lot
+        (duct ~1.66). A turned body or a plate keeps a near-constant ratio up the part.
+      - PRISMATIC (square/rect plate): ratio ~constant ~sqrt(2)=1.41 at every height (flange ~1.44).
+      - TURNED (round body): ratio ~constant ~1.0-1.2 (bezel ~1.19)."""
     cx, cy = float(m.bounds[:, 0].mean()), float(m.bounds[:, 1].mean())
-    p = plan_outline(m, zmid, cx=cx, cy=cy)
-    r = np.hypot(p[:, 0] - cx, p[:, 1] - cy)
-    ratio = float(np.percentile(r, 99) / max(np.percentile(r, 2), 1e-6))
-    return "prismatic" if ratio > 1.2 else "turned"
+    zlo, zhi = float(m.bounds[0, 2]), float(m.bounds[1, 2]); H = zhi - zlo
+    ratios = []
+    for f in (0.2, 0.4, 0.6, 0.8):
+        p = plan_outline(m, zlo + f * H, cx=cx, cy=cy)
+        if len(p) == 0:
+            continue
+        r = np.hypot(p[:, 0] - cx, p[:, 1] - cy)
+        ratios.append(float(np.percentile(r, 99) / max(np.percentile(r, 2), 1e-6)))
+    ratios = np.array(ratios)
+    if len(ratios) and (ratios.max() - ratios.min()) > 0.6:    # cross-section morphs with z
+        return "lofted"
+    return "prismatic" if np.median(ratios) > 1.25 else "turned"
 
 
 # the notch flat wall (~75) sits between the bore (~72) and the square plate edge (half-width ~79.5);
@@ -478,7 +489,7 @@ export_step(part, os.path.join(OUT, "reb.step")); export_stl(part, os.path.join(
 def main(path):
     body = classify_body(trimesh.load(path, force="mesh"))
     print(f"body type: {body}")
-    return main_prismatic(path) if body == "prismatic" else main_turned(path)
+    return {"prismatic": main_prismatic, "lofted": main_lofted}.get(body, main_turned)(path)
 
 
 def main_prismatic(path):
@@ -508,6 +519,146 @@ def main_prismatic(path):
         assert 19.0 < P["corner_R"] < 21.0, f"corner R {P['corner_R']}"
         assert 71.0 < P["bore_r"] < 73.0, f"bore {P['bore_r']}"
         print("SELF-CHECK OK: 4 notches, R~20, bore~72 within the flange design envelope")
+
+
+# ============================================================================= LOFTED PATH
+# A 3rd body vocabulary, learned from the INTAKE ADAPTER: a thin-walled transition DUCT lofted from a
+# saddle/crescent bottom to a circular port at the top. Each cross-section is decomposed into ANALYTIC
+# arcs+lines (no scanned-curve skin -> respects parametric-only-no-freeform); the outer and inner walls
+# are lofted and subtracted -> a hollow duct. OCCT ThruSections needs CONSISTENT section structure, so
+# every section is K fixed-fraction segments (arc if a circle fits, else line), anchored consistently.
+def _circ_md(P):
+    x, y = P[:, 0], P[:, 1]; A = np.c_[2 * x, 2 * y, np.ones(len(x))]; b = x * x + y * y
+    cx, cy, c = np.linalg.lstsq(A, b, rcond=None)[0]; R = float(np.sqrt(c + cx * cx + cy * cy))
+    return R, float(np.abs(np.hypot(x - cx, y - cy) - R).max())
+
+
+def _anchor(loop):
+    """Roll a closed loop to start at the rightmost point + force CCW, so sections across z correspond."""
+    loop = np.roll(loop, -int(np.argmax(loop[:, 0])), axis=0)
+    a2 = np.sum(loop[:, 0] * np.roll(loop[:, 1], -1) - np.roll(loop[:, 0], -1) * loop[:, 1])
+    return loop if a2 > 0 else loop[::-1]
+
+
+def duct_loops_at(m, zc, min_area=2000.0, N=240):
+    """Outer + inner anchored, uniform-resampled wall loops at height zc (None if not 2 clean loops)."""
+    sec = m.section(plane_origin=[0, 0, zc], plane_normal=[0, 0, 1])
+    if sec is None:
+        return None, None
+    P, _ = sec.to_2D()
+    polys = sorted([(trimesh.path.polygons.Polygon(d).area, d) for d in P.discrete
+                    if len(d) > 8 and trimesh.path.polygons.Polygon(d).area > min_area], reverse=True)
+    if len(polys) < 2:
+        return None, None
+
+    def resamp(d):
+        dd = np.r_[0, np.cumsum(np.hypot(*np.diff(d, axis=0).T))]
+        u = np.linspace(0, dd[-1], N, endpoint=False)
+        return _anchor(np.c_[np.interp(u, dd, d[:, 0]), np.interp(u, dd, d[:, 1])])
+    return resamp(polys[0][1]), resamp(polys[1][1])
+
+
+def uniform_arcs(loop, K=32, arc_tol=0.7):
+    """K fixed-perimeter-fraction segments (consistent edge count -> loftable). Arc if a circle fits
+    within arc_tol and the radius is sane, else a line. Both analytic -> rule-clean."""
+    n = len(loop); brk = [round(k * n / K) for k in range(K)]; out = []
+    for k in range(K):
+        a, b = brk[k], brk[(k + 1) % K]
+        seg = loop[a:b + 1] if b > a else np.vstack([loop[a:], loop[:b + 1]])
+        s, e, mid = loop[a], loop[b], seg[len(seg) // 2]
+        chord = e - s; clen = float(np.hypot(*chord))
+        if len(seg) < 4 or clen < 1e-6:
+            out.append((float(s[0]), float(s[1]), float(e[0]), float(e[1]), 0.0, True)); continue
+        R, md = _circ_md(seg)
+        if md > arc_tol or R > 800 or R < clen / 2 * 1.02:
+            out.append((float(s[0]), float(s[1]), float(e[0]), float(e[1]), 0.0, True)); continue
+        side = np.sign(chord[0] * (mid - s)[1] - chord[1] * (mid - s)[0])
+        out.append((float(s[0]), float(s[1]), float(e[0]), float(e[1]), float(side * R), False))
+    return out
+
+
+# loft section levels: the clean double-wall band. The bottom mouth (z<~14: saddle flare + 2 clip-ears
+# + a sealing lip) and the top ~3mm are the documented residual (like the bezel text / flange floor) —
+# OCCT ThruSections destabilises if the levels are extended into them. Stable 8-level set.
+DUCT_LEVELS_FRAC = [0.10, 0.19, 0.32, 0.48, 0.64, 0.80, 0.92, 0.99]
+DUCT_BASE_FRAC = 0.0                                            # straight skirt down to the true base
+
+
+def extract_lofted(m):
+    m.apply_translation([-(m.bounds[:, 0].mean()), -(m.bounds[:, 1].mean()), -m.bounds[0, 2]])
+    H = float(m.bounds[1, 2] - m.bounds[0, 2])
+    bb = m.bounds
+    levels, osec, isec = [], [], []
+    for f in DUCT_LEVELS_FRAC:
+        z = f * H; o, i = duct_loops_at(m, z)
+        if o is not None:
+            levels.append(round(z, 2)); osec.append(uniform_arcs(o)); isec.append(uniform_arcs(i))
+    # top circle port + wall thickness (radial gap at a high section)
+    topsec = m.section(plane_origin=[0, 0, 0.95 * H], plane_normal=[0, 0, 1]); P, _ = topsec.to_2D()
+    od = max(P.discrete, key=lambda d: trimesh.path.polygons.Polygon(d).area if len(d) > 3 else 0)
+    cx, cy, port_R = fit_circle(od)
+    o0, i0 = duct_loops_at(m, levels[len(levels) // 2] if levels else 0.5 * H)
+    wall = float(np.median([np.hypot(*(o0[k] - i0[k])) for k in range(len(o0))])) if o0 is not None else np.nan
+    return dict(H=H, base_z=DUCT_BASE_FRAC * H, levels=levels, osec=osec, isec=isec,
+                port_R=port_R, port_cx=cx, port_cy=cy, wall=wall,
+                bbox_x=float(bb[1, 0] - bb[0, 0]), bbox_y=float(bb[1, 1] - bb[0, 1]))
+
+
+def emit_lofted_script(P, out_path):
+    """Emit a parametric build123d duct: loft outer arc/line sections + loft inner + subtract = a hollow
+    duct. Section arc data is baked in (auto-generated); the BUILD re-derives nothing from the mesh."""
+    def fmt_sec(secs):
+        return "[\n" + ",\n".join("    [" + ", ".join(
+            f"({a:.3f},{b:.3f},{c:.3f},{d:.3f},{r:.3f},{int(l)})" for a, b, c, d, r, l in s) + "]"
+            for s in secs) + "\n]"
+    src = f'''"""AUTO-GENERATED by reverse_engineer.py (LOFTED path) — parametric build123d transition duct.
+Outer & inner walls are each a LOFT through analytic arc/line sections (no spline skin); subtract ->
+hollow duct. The bottom mouth (saddle flare + clip-ears + sealing lip) and the top ~3mm are deferred."""
+from build123d import (BuildSketch, BuildLine, Plane, RadiusArc, Line, make_face, loft, export_stl, export_step)
+import os
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs_reb"); os.makedirs(OUT, exist_ok=True)
+
+LEVELS = {[round(z, 2) for z in P["levels"]]}
+BASE_Z = {P["base_z"]:.2f}
+OSEC = {fmt_sec(P["osec"])}
+ISEC = {fmt_sec(P["isec"])}
+
+def section(zc, arcs):
+    with BuildSketch(Plane.XY.offset(zc)) as sk:
+        with BuildLine():
+            for sx, sy, ex, ey, r, is_line in arcs:
+                (Line((sx, sy), (ex, ey)) if is_line else RadiusArc((sx, sy), (ex, ey), r))
+        make_face()
+    return sk.sketch
+
+def wall_loft(secs):
+    s = [section(BASE_Z, secs[0])] + [section(z, a) for z, a in zip(LEVELS, secs)]   # skirt to base
+    return loft(s)
+
+duct = wall_loft(OSEC) - wall_loft(ISEC)
+print(f"[reb] valid={{duct.is_valid}} vol={{duct.volume:.0f}} faces={{len(duct.faces())}} solids={{len(duct.solids())}}")
+export_step(duct, os.path.join(OUT, "reb.step")); export_stl(duct, os.path.join(OUT, "reb.stl"))
+'''
+    open(out_path, "w").write(src)
+
+
+def main_lofted(path):
+    import subprocess
+    m = trimesh.load(path, force="mesh")
+    P = extract_lofted(m)
+    print(f"H={P['H']:.1f} bbox={P['bbox_x']:.1f}x{P['bbox_y']:.1f}  port_R={P['port_R']:.2f}@"
+          f"({P['port_cx']:.1f},{P['port_cy']:.1f})  wall={P['wall']:.2f}  loft levels={P['levels']}")
+    out = os.path.join(HERE, "reconstructed_duct.py")
+    emit_lofted_script(P, out)
+    r = subprocess.run([sys.executable, out], cwd=HERE, capture_output=True, text=True)
+    print(r.stdout.strip() or r.stderr.strip()[-400:])
+    if r.returncode != 0:
+        print("BUILD FAILED"); return
+    print(f"emitted {out}")
+    import parity_duct
+    print("\nAUTO-EMITTED DUCT gate (source vs reverse-engineered reb.stl):")
+    _, npass = parity_duct.gate(path, os.path.join(HERE, "outputs_reb", "reb.stl"))
+    print(f"AUTO-EMITTED DUCT: {npass}/{len(parity_duct.ROWS)} features within tolerance")
 
 
 def main_turned(path):

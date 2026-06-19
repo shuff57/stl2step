@@ -117,7 +117,7 @@ def make_section(zc, loop):
     return sk.sketch
 
 
-ZS = [16, 30, 50, 75, 100, 125, 145, 154]                      # clean double-wall band (z=14 mouth fails)
+ZS = [14, 20, 30, 45, 60, 80, 100, 120, 140, 152, 156]         # clean double-wall band (mouth is z<14)
 Z_BASE = 2.0                                                   # straight skirt down to ~base (mouth deferred)
 
 
