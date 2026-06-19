@@ -3,8 +3,8 @@
     {
       "feature": "Top port radius",
       "src": 74.988,
-      "reb": 74.956,
-      "delta": -0.032,
+      "reb": 74.978,
+      "delta": -0.01,
       "tol": 0.5,
       "unit": "mm",
       "pass": true
@@ -12,8 +12,8 @@
     {
       "feature": "Wall thickness",
       "src": 4.213,
-      "reb": 3.81,
-      "delta": -0.404,
+      "reb": 3.928,
+      "delta": -0.286,
       "tol": 0.6,
       "unit": "mm",
       "pass": true
@@ -21,8 +21,8 @@
     {
       "feature": "Body width @40%",
       "src": 164.537,
-      "reb": 164.586,
-      "delta": 0.049,
+      "reb": 164.66,
+      "delta": 0.123,
       "tol": 1.0,
       "unit": "mm",
       "pass": true
@@ -30,8 +30,8 @@
     {
       "feature": "Body height @40%",
       "src": 146.039,
-      "reb": 146.038,
-      "delta": -0.0,
+      "reb": 146.291,
+      "delta": 0.252,
       "tol": 1.0,
       "unit": "mm",
       "pass": true
@@ -39,8 +39,8 @@
     {
       "feature": "Body width @60%",
       "src": 157.468,
-      "reb": 157.733,
-      "delta": 0.265,
+      "reb": 157.617,
+      "delta": 0.149,
       "tol": 1.0,
       "unit": "mm",
       "pass": true
@@ -48,8 +48,8 @@
     {
       "feature": "Body height @60%",
       "src": 139.218,
-      "reb": 139.176,
-      "delta": -0.042,
+      "reb": 139.049,
+      "delta": -0.169,
       "tol": 1.0,
       "unit": "mm",
       "pass": true
@@ -57,8 +57,8 @@
     {
       "feature": "Body width @80%",
       "src": 151.186,
-      "reb": 151.36,
-      "delta": 0.173,
+      "reb": 151.389,
+      "delta": 0.202,
       "tol": 1.0,
       "unit": "mm",
       "pass": true
@@ -66,8 +66,8 @@
     {
       "feature": "Body height @80%",
       "src": 148.153,
-      "reb": 147.871,
-      "delta": -0.282,
+      "reb": 147.787,
+      "delta": -0.366,
       "tol": 1.0,
       "unit": "mm",
       "pass": true
@@ -84,22 +84,22 @@
     {
       "feature": "Bbox X (incl. mouth)",
       "src": 191.104,
-      "reb": 179.651,
-      "delta": -11.453,
+      "reb": 191.104,
+      "delta": -0.0,
       "tol": 2.0,
       "unit": "mm",
-      "pass": false
+      "pass": true
     },
     {
       "feature": "Bbox Y (incl. mouth)",
       "src": 178.496,
-      "reb": 163.27,
-      "delta": -15.227,
+      "reb": 178.486,
+      "delta": -0.011,
       "tol": 2.0,
       "unit": "mm",
-      "pass": false
+      "pass": true
     }
   ],
-  "n_pass": 9,
+  "n_pass": 11,
   "n_total": 11
 }

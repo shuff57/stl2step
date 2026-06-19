@@ -1,4 +1,26 @@
-# Handoff — lofted DUCT, folded into reverse_engineer.py (BODY NOW 1:1 @0.23mm; only the mouth remains)
+# Handoff — lofted DUCT: BODY 1:1 @0.23mm + MOUTH folded in (ears+open-top, 11/11); residual = cut-edge/notches/lip
+
+## ★★ UPDATE 12 (2026-06-19) — MOUTH folded into reverse_engineer.py: ears + open top, gate 11/11, surface-validated
+The duct now reverse-engineers end to end with the mouth. Run `reverse_engineer.py source_intake.stl` ->
+11/11 (was 9/11). NOT just gate — surface-measured both directions (`measure_mouth.py` + reb->src):
+  body z14-157: med 0.02mm, cov@2mm 99.7%  (1:1, unchanged)
+  mouth z0-14 : med ~0.8mm, p95 ~3.5-5.2mm, cov@2mm ~80-86%   (was a 45mm phantom cap)
+  whole part  : med 0.03mm, cov@2mm 97-98% BOTH directions
+HOW (all in `reverse_engineer.py` lofted path): the mouth is NOT a closed double-wall (duct_loops_at only
+gets fragments below z~14), so MOUTH_LEVELS=[0,3.5,7,10.5] use `mouth_plug()` = angular max-radius envelope
+from a low center (cy=-60) -> bridges the clip-notch gaps + caps the open top into ONE loftable closed
+saddle; inner = that env buffered -2mm (uniform wall). These prepend the real body levels into ONE outer
+loft + ONE inner loft, subtract -> 2mm flared duct with the ears. Then an analytic open-top Box cut
+(Pos(0,122.5,6.75)*Box(156,155,13.5) = x[-78,78] y[45,200] z[0,13.5]) removes the filled cap (spares
+flanges |x|>78 + floor y<45). KEY: the loft MUST be `ruled=True` — smooth BSpline (a) self-intersects
+through the saddle->circle transition (vol=0/invalid) AND (b) overshoots the thin flange spikes to bbox
+206x202; ruled (linear) is valid AND lands bbox 191.1x178.5 exactly. RESIDUAL (next, ~3-5mm in the mouth):
+the open-top cut is a STRAIGHT box vs the curved saddle dip (over/under-cuts the edge); + clip notches
+(rectangular cuts at |x|~70) + sealing lip (inner ring z5-13.5) not yet modeled. bezel 9/9, flange 14/14
+untouched. Diags: mouth_proto.py (filled-plug viz), mouth_build.py (standalone), diag_mouth3d.py, measure_mouth.py.
+
+---
+# (prior) Handoff — lofted DUCT, folded into reverse_engineer.py (BODY NOW 1:1 @0.23mm; only the mouth remains)
 
 ## ★ BREAKTHROUGH (2026-06-19, UPDATE 11) — body is 1:1; the whole "concave can't loft" saga was a measurement bug
 Everything below CORRECTION/CORRECTION 2 (the to_2D-polluted diagnostics, the "OCCT can't loft concave
@@ -41,6 +63,27 @@ x>=0 then mirror about x=0 (symmetry median 0.10mm, CATALOG §2):
 Likely cleanest recipe: loft a CLOSED outer envelope z0->14 (chord across the open top) into the existing
 body outer loft; same for an inner (outer offset 2mm); subtract -> shell; then CUT the open top region and
 the clip notches; add the lip as a separate revolve/loft. Validate with measure_raw3d (raw-3D, NOT to_2D).
+
+### MOUTH build attempts (2026-06-19) — extractor works; OCCT BOOLEAN is the blocker (open-problem #2)
+Prototyped in `spike/mouth_proto.py` (viz) + `spike/mouth_build.py` (build) + `spike/diag_mouth3d.py` (3D).
+RESEARCH (thefabricator.com "square-to-round transition", Onshape/SOLIDWORKS lofted-bend): the design-
+intent recipe is ONE lofted bend (ruled panels + cone corners) saddle->round, with mounting FLANGES as a
+SEPARATE feature, clip notches as CUTS (fold/unfold), multibody boolean for assembly. So the ears are
+mostly the saddle's tall sides flaring toward the mouth -> extending the loft down SHOULD capture them.
+Findings:
+- `filled_plug(z)` (angular max-radius envelope from a low center cy=-60, symmetric) cleanly bridges the
+  notch gaps + caps the open top -> a loftable closed saddle at EVERY mouth level (mouth_proto.png). GOOD
+  section extractor. BUT it OVER-FLARES: grabs the thin tall flange SPIKES (y->119) so bbox comes out
+  206x202 vs source 191x178 (+16/+24). FIX: median/clip the per-angle radius (drop the top ~2% spikes) or
+  cap |y|<=92, |x|<=96 from the catalog.
+- The flared OUTER loft (mouth filled-plugs + body real saddle) and the INNER loft are BOTH VALID solids
+  (outer vol 2.98M, inner 2.77M). It is the SUBTRACT outer-inner that fails: valid=False vol=0 faces=330.
+  So the blocker is the OCCT boolean (BOP) robustness, NOT loft twist. NEXT TRIES (in order): (1) fuzzy-
+  tolerance cut: `O.cut(I, tol=0.1)` / OCCT BOPAlgo fuzzy value; (2) build the mouth as a SEPARATE collar
+  solid and FUSE to the proven body (fuse is more robust than the shell subtract); (3) `ruled=True` loft
+  (ruled was mid-test). bezel/flange untouched; body reb.stl restored to the clean 9/11 build.
+- THEN: clip the over-flare, CUT the open top + notches, ADD the lip; re-gate (target Bbox X within 2mm)
+  and measure_raw3d.
 
 ---
 # (historical) Handoff — lofted DUCT, folded into reverse_engineer.py (body 1:1, 9/11; mouth deferred)
