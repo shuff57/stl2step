@@ -1,4 +1,33 @@
-# Handoff — lofted DUCT: BODY 1:1 @0.23mm + MOUTH folded in (ears+open-top, 11/11); residual = cut-edge/notches/lip
+# Handoff — lofted DUCT: BODY 1:1 @0.23mm + MOUTH folded in (ears+open-top, 11/11); residual = mangled ears/notches
+
+## ★ UPDATE 14 (2026-06-19) — mouth ears/notches MANGLED (filled-plug smears them); CORRECT method validated, OCCT generation is the blocker
+User feedback: "general shape is good, but the base and tabbed ear features are mangled." Correct — the
+`mouth_plug` filled-envelope (angular max-radius) SMEARS the discrete mouth features: ear tips come out
+HOOKED and the bayonet clip NOTCHES (Z-steps in the thin ear wall, at x~±70-83, y~-28/-50, z0-6) are gone.
+This is the cardinal reverse-engineering error (research, now in the mesh-to-step-rebuild SKILL): skinning/
+lofting ACROSS feature boundaries instead of modeling discrete features + boolean.
+
+RESEARCH DONE this session (folded into the skill, commit in analytic-reconstruction worktree 8065e29):
+Point2CAD (arXiv:2312.04962), Efficient RANSAC (Schnabel 2007), AFR surveys, design-intent/constraints.
+Pipeline = SEGMENT -> fit SIMPLEST primitive per region -> reconstruct topology by intersect+trim.
+
+CORRECT METHOD VALIDATED (`spike/mouth_seg.py` -> `mouth_seg.png`): split each mouth section's thin
+saddle-wall ribbon at the 2 ear tips into its REAL outer + inner FACE curves. This PRESERVES the bayonet
+step AND the clean ear tip (no hook, no smear) — proven in the overlay. So the segmentation is solved.
+
+BLOCKER (the real frontier = open-problem #2, OCCT ThruSections fragility): turning the real faces into a
+solid fails. Lofting the open mouth-faces (outer arc + closing chord) -> `BRep_API: command not done`
+(the INNER face loft fails — open-arc inner faces have inconsistent structure across z); mixing mouth faces
+with the closed body rings in one loft also fails; high-res real-face booleans run unusably slow. Hit from
+4 angles (mouth_build3 ribbon-loft, mouth_build4 split-face loft mouth-only + unified, dense/sparse).
+
+NEXT (robust path, avoids ThruSections): model each discrete mouth feature with ROBUST primitives, NOT a
+global loft — each EAR as an `extrude`/`sweep` of its real wall profile (bayonet step in the profile) + a
+box-cut for the catch; the trough as a clamped wall; FUSE onto the body. extrude/sweep don't hit the loft-
+correspondence wall. Gate each feature vs source (per-feature, not global RMS). Stable artifact today =
+the good-general-shape 11/11 duct (body 1:1; mouth ears/notches approximate). Validated method: mouth_seg.py.
+
+---
 
 ## ★★ UPDATE 12 (2026-06-19) — MOUTH folded into reverse_engineer.py: ears + open top, gate 11/11, surface-validated
 The duct now reverse-engineers end to end with the mouth. Run `reverse_engineer.py source_intake.stl` ->
