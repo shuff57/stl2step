@@ -1,60 +1,55 @@
-# Handoff — lofted DUCT reverse-engineer (intake adapter) — PROTOTYPE, not yet 1:1
+# Handoff — lofted DUCT, folded into reverse_engineer.py (body 1:1, 9/11; mouth deferred)
 
-## What this is
-The 3rd part: `spike/source_intake.stl` (copied from the Nextcloud portable-AC adapters folder,
-`obj_1_Cut Intake Adapter.stl`). A **thin-walled lofted transition duct**, 191 x 178 x 157mm:
-bottom = a **saddle/crescent** mouth with two **clip-ears** + a **sealing lip** (clamps onto the AC
-vent); transitions up to a **circle R=74.99 @ (0,-14.2)** at the top (the hose port). Wall ~3mm shell.
-A 3rd topology: NOT turned, NOT prismatic. The user chose the **analytic-arc loft** approach (the
-no-freeform rule bans skinning a loft through scanned section curves — `[[parametric-only-no-freeform]]`).
+## Status (commit d95a9ea + json fix)
+The 3rd part — `spike/source_intake.stl` (portable-AC intake adapter, 191x178x157, a thin-walled
+transition duct: saddle+clip-ears+lip mouth -> circular port R75 top) — is now a **registered part type
+in `reverse_engineer.py`**. The part-type LIBRARY routes all three:
 
-## What's PROVEN / WORKS (this session)
-- **Model identified** (sections at z=2/25/50/75/98%: `spike/intake_sections.py`-style renders →
-  `intake_views.png`, `intake_sections.png`, `intake_bottom.png`).
-- **Arc decomposition is feasible & rule-clean**: the saddle outer profile fits **8–9 tangent arcs at
-  ≤0.6mm** (curvature-adaptive greedy), breakpoints land on the real corners (`intake_arcfit.png`).
-- **Analytic arc-wire faces BUILD in build123d** (RadiusArc+Line chained at breakpoints) and match a
-  source section area to **0.08%**.
-- **A valid hollow duct lofts**: `spike/duct_proto.py` lofts outer & inner arc/line sections (8 z-levels
-  z16→154 + a straight skirt to z=2) and subtracts → **valid single solid**, arcs+lines only (no
-  splines → rule-compliant).
+    reverse_engineer.py <stl> -> classify_body -> {turned | prismatic | lofted}
+      bezel  -> turned    -> 9/9
+      flange -> prismatic -> 14/14
+      duct   -> lofted    -> 9/11   (body 1:1; 2 fails = the bottom mouth/clip-ears)
 
-## What's NOT done / the HARD problems (why it's not 1:1 yet)
-- **Fidelity is rough (~2–7mm, bbox 179x161 vs src 191x178)**, not a passing gate. Two causes:
-  1. **OCCT loft accuracy/stability.** 8 sparse sections → the loft smooths/insets between planes
-     (~2-3mm). BUT going dense (18 sections) + finer K **blows up** (vol 2.8M vs 176k — self-intersecting
-     ThruSections tangle). There's a narrow stable band; it's not converging by param-tuning.
-  2. **Section correspondence.** OCCT lofts wires vertex-to-vertex, so every section must have the SAME
-     edge count → `uniform_arcs(K=32)` (fixed perimeter-fraction breakpoints, arc if it fits else line,
-     anchored at the rightmost point + CCW). Fixed fractions don't land on the true corners, so the
-     shoulders get **line-chorded** (cuts ~5mm/side). Curvature-adaptive arcs (clean) have VARYING
-     counts → won't loft. This is the core tension to solve.
-- **Bottom mouth deferred**: the z<16 region (saddle mouth + 2 clip-ears + sealing lip) is replaced by a
-  straight skirt. It's the duct's analogue of the bezel text / flange residual — but here it's
-  FUNCTIONAL (how it clips on), so it eventually needs modeling, not just deferring.
-- **classify_body NOT extended**: `reverse_engineer.py` still misroutes this to `prismatic` (the
-  saddle's mid-height max/min radius > 1.2). The 'lofted' class + `extract_lofted` + `emit_lofted_script`
-  + `parity_duct.py` are NOT written. `duct_proto.py` is a standalone spike, not folded in.
+`classify_body` discriminates by the outer-outline max/min radius RATIO VARIATION up the part:
+lofted morphs (var~1.66) vs prismatic ~const 1.44 vs turned ~const 1.19.
 
-## The path forward (recommended)
-1. **Solve correspondence cleanly**: detect the saddle's ~6-8 CONSISTENT corner landmarks (curvature
-   peaks) in every section, fit arcs BETWEEN corresponding landmarks → same arc count, corners not
-   chorded, loftable. The near-circular top has no corners → distribute K landmarks evenly there.
-2. Re-loft with the corner-consistent arc sections; tune section density in the stable band.
-3. Model the bottom mouth: the saddle mouth profile + 2 clip-ear features (local extrudes) + the
-   sealing lip (a second thin revolve/loft). Mirror the bezel/flange "body first, then local features".
-4. Add `classify_body → 'lofted'` (cross-section changes with z + thin double-wall), `extract_lofted`,
-   `emit_lofted_script`, and `parity_duct.py` (port R, wall t, bbox, height, clip-ear positions, saddle
-   bottom-arc R + top-concave R). Fold `duct_proto.py` in.
+## The lofted path (in reverse_engineer.py)
+- `extract_lofted(m)`: 8 clean double-wall section levels (10%..99% of height); each cross-section ->
+  `uniform_arcs` (K=32 fixed-fraction segments, arc if a circle fits within 0.7mm else line — analytic,
+  no spline skin -> rule-clean); + top circle port R, wall thickness, bbox.
+- `emit_lofted_script(P)`: bakes the section arc data, writes `reconstructed_duct.py` = loft(outer
+  sections) - loft(inner sections) = a hollow duct (a straight skirt extends the lowest section to the
+  base). Self-contained parametric build123d.
+- `parity_duct.py`: per-feature gate (port R, wall, 6 body widths/heights up the loft, height, bbox X/Y).
+- GATE 9/11: all 8 BODY features within ~0.5mm (port R 74.96 vs 74.99, wall, every body width/height) +
+  overall height. The body duct IS 1:1.
 
-## Setup / run
-- `PYTHONUTF8=1 python -u spike/duct_proto.py` → writes `outputs_reb/reb.{stl,step}` (valid duct).
-- Diagnostics: `intake_views.png` (3 ortho), `intake_sections.png` (loft profiles vs z),
-  `intake_bottom.png` (mouth+ears+lip), `intake_arcfit.png` (arc breakpoints), `duct_overlay.png`
-  (src vs reb sections — reb tracks src but insets ~2-3mm).
-- Bezel/flange paths in `reverse_engineer.py` are UNAFFECTED (still 9/9 and 14/14).
+## The 2 failing rows = the bottom MOUTH (the documented residual, like the bezel "alarm.com" text)
+`Bbox X` (179 vs 191) and `Bbox Y` (163 vs 178) lag because the bottom mouth (z<~14) is NOT modeled —
+a straight skirt stands in for it. Why it's hard (a SEPARATE sub-problem, not a tweak):
+- Below z~14 the cross-section **OPENS** — the saddle's concave top dip becomes the mouth opening, so it
+  stops being a closed double-wall (sections go 1/3/2 fragmented loops). The outer/inner loft can't
+  represent an open profile.
+- In that region live: the **saddle-horn flare** (shoulders rise to y=89 over z0-16), two **side
+  clip-ears** (x->96 over z0-9), and a **sealing lip** (a separate inner ring at z5-12).
+- These need an explicit open-mouth construction (open saddle walls + 2 ear extrudes + a lip
+  revolve/loft), modeled like the bezel tabs / flange notches but on a lofted base.
 
-## Honest status
-The analytic-arc loft is the right approach and is PROVEN viable (arcs fit, faces build, a valid duct
-lofts). But a tight 1:1 needs the corner-consistent correspondence fix + the mouth/ears/lip — a real
-multi-step effort, not a param tweak. Do NOT report the duct as 1:1; it's a working rough prototype.
+## OCCT loft gotchas (field-tested)
+- ThruSections needs CONSISTENT section structure: same edge count + consistent start/winding. Hence
+  `uniform_arcs` (fixed K) + `_anchor` (rightmost point + CCW). Curvature-adaptive arcs (varying counts)
+  WON'T loft.
+- It's fragile: adding the z=14 section or going dense (18 levels) -> `BRep_API: command not done` or a
+  self-intersecting blow-up (vol 2.8M). The stable set is the 8 levels in `DUCT_LEVELS_FRAC`.
+- All parts write the SAME `outputs_reb/reb.stl`, so a later run overwrites it — run `parity_duct.py`
+  standalone only right after a duct run, or trust the in-process gate.
+
+## Run
+- `PYTHONUTF8=1 python -u spike/reverse_engineer.py spike/source_intake.stl` -> classify -> emit
+  `reconstructed_duct.py` -> build -> 9/11 gate. (Same entry point as bezel/flange.)
+- Diagnostics: `intake_{views,sections,bottom,arcfit,3d}.png`, `duct_overlay.png`, `duct_proto.py`
+  (standalone spike, superseded by the folded-in path).
+
+## NEXT (to push 9/11 -> 11/11)
+Model the open mouth: extract the open saddle mouth walls (z0-14) + the 2 clip-ears + the sealing lip
+as explicit features unioned onto the lofted body. That closes bbox X/Y. The body is done.

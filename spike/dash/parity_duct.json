@@ -1,0 +1,105 @@
+{
+  "rows": [
+    {
+      "feature": "Top port radius",
+      "src": 74.988,
+      "reb": 74.956,
+      "delta": -0.032,
+      "tol": 0.5,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Wall thickness",
+      "src": 4.213,
+      "reb": 3.81,
+      "delta": -0.404,
+      "tol": 0.6,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Body width @40%",
+      "src": 164.537,
+      "reb": 164.586,
+      "delta": 0.049,
+      "tol": 1.0,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Body height @40%",
+      "src": 146.039,
+      "reb": 146.038,
+      "delta": -0.0,
+      "tol": 1.0,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Body width @60%",
+      "src": 157.468,
+      "reb": 157.733,
+      "delta": 0.265,
+      "tol": 1.0,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Body height @60%",
+      "src": 139.218,
+      "reb": 139.176,
+      "delta": -0.042,
+      "tol": 1.0,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Body width @80%",
+      "src": 151.186,
+      "reb": 151.36,
+      "delta": 0.173,
+      "tol": 1.0,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Body height @80%",
+      "src": 148.153,
+      "reb": 147.871,
+      "delta": -0.282,
+      "tol": 1.0,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Overall height",
+      "src": 157.0,
+      "reb": 155.43,
+      "delta": -1.57,
+      "tol": 3.0,
+      "unit": "mm",
+      "pass": true
+    },
+    {
+      "feature": "Bbox X (incl. mouth)",
+      "src": 191.104,
+      "reb": 179.651,
+      "delta": -11.453,
+      "tol": 2.0,
+      "unit": "mm",
+      "pass": false
+    },
+    {
+      "feature": "Bbox Y (incl. mouth)",
+      "src": 178.496,
+      "reb": 163.27,
+      "delta": -15.227,
+      "tol": 2.0,
+      "unit": "mm",
+      "pass": false
+    }
+  ],
+  "n_pass": 9,
+  "n_total": 11
+}
