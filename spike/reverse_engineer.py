@@ -544,13 +544,18 @@ def _anchor(loop):
 
 
 def duct_loops_at(m, zc, min_area=2000.0, N=240):
-    """Outer + inner anchored, uniform-resampled wall loops at height zc (None if not 2 clean loops)."""
+    """Outer + inner anchored, uniform-resampled wall loops at height zc (None if not 2 clean loops).
+    Uses RAW 3D section xy (NOT Path.to_2D): to_2D reprojects each section into a per-section best-fit-
+    plane local frame whose origin shifts with the section shape, which silently TRANSLATES each baked
+    section by a different amount and FLATTENS the duct's real y-centerline sweep. Raw xy keeps every
+    section in the one true frame, so the loft reproduces the actual leaning centerline."""
     sec = m.section(plane_origin=[0, 0, zc], plane_normal=[0, 0, 1])
     if sec is None:
         return None, None
-    P, _ = sec.to_2D()
-    polys = sorted([(trimesh.path.polygons.Polygon(d).area, d) for d in P.discrete
-                    if len(d) > 8 and trimesh.path.polygons.Polygon(d).area > min_area], reverse=True)
+    loops = [sec.vertices[e.points][:, :2] for e in sec.entities]
+    polys = sorted([(trimesh.path.polygons.Polygon(d).area, d) for d in loops
+                    if len(d) > 8 and trimesh.path.polygons.Polygon(d).is_valid
+                    and trimesh.path.polygons.Polygon(d).area > min_area], reverse=True)
     if len(polys) < 2:
         return None, None
 

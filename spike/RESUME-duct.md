@@ -1,4 +1,31 @@
-# Handoff — lofted DUCT, folded into reverse_engineer.py (body 1:1, 9/11; mouth deferred)
+# Handoff — lofted DUCT, folded into reverse_engineer.py (BODY NOW 1:1 @0.23mm; only the mouth remains)
+
+## ★ BREAKTHROUGH (2026-06-19, UPDATE 11) — body is 1:1; the whole "concave can't loft" saga was a measurement bug
+Everything below CORRECTION/CORRECTION 2 (the to_2D-polluted diagnostics, the "OCCT can't loft concave
+saddle", the feature-locked-correspondence plan) is **VOID**. Root cause found and FIXED:
+
+- `duct_loops_at` extracted each section via `trimesh Path.to_2D()`, which reprojects into a PER-SECTION
+  best-fit-plane local frame whose origin shifts with the section shape. That silently TRANSLATED each
+  baked section by a different amount and FLATTENED the duct's real y-centerline sweep (source section
+  centroid sweeps y +13 -> -14.25 up the height; the reb came out ~straight). Shapes were always right
+  (~0.3mm); only their POSITION was lost.
+- ALSO every diagnostic (diag_variants, diag_probe, measure_v3) compared two `to_2D` frames -> a phantom
+  ~24mm "saddle gap" that never existed. And `loop3d`-by-point-count picks a partial split arc on saddle
+  sections. THREE separate measurement bugs stacked up to fake the "concave lofting" wall.
+- FIX (one place): `duct_loops_at` now reads RAW 3D section xy (`sec.vertices[e.points][:,:2]`), largest
+  CLOSED loop by area. NEVER use `to_2D` for cross-mesh section comparison; align by the source bbox-mean
+  frame the reb is built in (NOT port-center / reb-bbox — the mouth-less reb biases those).
+- RESULT: `spike/measure_raw3d.py` BODY (z>=16) raw median **0.23mm**, shape **0.30mm**; `spike/diag_centerline.py`
+  dy ~0 at every level (was -19..+13). Parity gate: Bbox Y -18.5 -> **+0.77 (PASS)**. Still 9/11 only
+  because (a) Body height @40% +1.09 (0.09 over a 1.0 tol, marginal loft-interp between levels) and
+  (b) Bbox X -10.4 = the genuinely-unmodeled MOUTH clip-ears (x->96). The BODY IS DONE.
+- Reusable correct diags: `spike/diag_overlay1.py` (raw-3D vs to_2D proof), `measure_raw3d.py`,
+  `diag_centerline.py`. Disposable probes from the hunt: diag_{extrude,arcdev,radarc,nk,3pt,featurelock}.py.
+- NEXT: the open MOUTH (z<~14): saddle-horn flare (y->89), 2 side clip-ears (x->96), sealing lip. Then 11/11.
+- bezel(9/9)/flange(14/14) untouched (turned/prismatic paths don't use duct_loops_at).
+
+---
+# (historical) Handoff — lofted DUCT, folded into reverse_engineer.py (body 1:1, 9/11; mouth deferred)
 
 ## Status (commit d95a9ea + json fix)
 The 3rd part — `spike/source_intake.stl` (portable-AC intake adapter, 191x178x157, a thin-walled
@@ -50,6 +77,64 @@ a straight skirt stands in for it. Why it's hard (a SEPARATE sub-problem, not a 
 - Diagnostics: `intake_{views,sections,bottom,arcfit,3d}.png`, `duct_overlay.png`, `duct_proto.py`
   (standalone spike, superseded by the folded-in path).
 
-## NEXT (to push 9/11 -> 11/11)
-Model the open mouth: extract the open saddle mouth walls (z0-14) + the 2 clip-ears + the sealing lip
-as explicit features unioned onto the lofted body. That closes bbox X/Y. The body is done.
+## CORRECTION (2026-06-19) — "body 1:1" was FEATURE-GATE ONLY, not surface-true
+Surface measurement (`spike/measure_v3.py`, top-port-aligned, 60k samples, nearest-neighbour) tells a
+different story than the per-feature gate:
+- folded path `duct.stl`:  body cover@3mm = **47%**, median **3.4mm**
+- v3 symmetry `duct_v3.stl`: body cover@3mm = 44%, median 4.4mm  (WORSE — the symmetry detour lost)
+- v2 full-morph loft: `valid=False`, vol 2.87M (self-intersect blow-up) — dead end
+The 9/11 gate passes because it only checks a handful of bbox widths/heights AT the loft levels; the
+section SHAPE between levels drifts. Overlay `spike/diag_bodygap.png` (source vs reb outer sections):
+the saddle dip is under-modeled and the trough floor runs progressively too low — **14mm** off at z=-100.
+So the body is ~3-5mm accurate, NOT 1:1. The mouth (~12mm) is still entirely unmodeled.
+
+## CORRECTION 2 (2026-06-19) — root cause is CONCAVE-SECTION LOFTING, not level density
+The "densify levels through the saddle" plan above is DISPROVEN. New per-level decomposition isolated
+where the body error enters (tools: `diag_decomp.py`, `diag_probe.py`, `diag_variants.py`):
+
+- **Arc fit is excellent**: source loop vs its own `uniform_arcs` reconstruction = ~0.3mm median at
+  EVERY level, saddle dip included (`diag_decomp.py` FIT column; overlay `diag_decomp.png` green==black).
+  So the section capture and the parametric-only arc/line decomposition are NOT the problem.
+- **The loft does not honor its own concave sections.** A RULED loft must equal its wire at the wire's
+  plane, yet sectioning the built loft at z=50.24 returns a curve ~18mm BELOW OSEC[2] with the dip
+  flattened (`diag_probe.png` — decisive: green=OSEC[2] wire, red=loft's actual section there).
+- **Trustworthy variant sweep (`diag_variants.py`, point-to-EDGE metric).** Per-level median at-plane gap:
+    arc/smooth/8L (current): [5.3 7.8 8.0 2.9 1.2 3.7 0.9]   lower saddle 5-8mm, upper convex <1.3
+    arc/ruled/8L           : [11.2 14.0 11.8 4.9 2.1 1.0 1.5] ruled worse on saddle, great on convex
+    arc/ruled/15L (dense)  : lower saddle STILL 10-13mm; upper convex 0.4-0.8mm
+  => Dense+ruled drives the UPPER (convex) sections to <1mm but the LOWER (concave saddle) sections stay
+  ~10-13mm regardless of level count / ruled-vs-smooth / arc-vs-line. The error transition (10mm -> <2mm)
+  lands exactly where the section goes concave->convex (~frac 0.5-0.6).
+  CONCLUSION: **OCCT ThruSections cannot reproduce the concave saddle sections.** The concave top "dip"
+  is the killer; level density is a red herring (it only ever fixed the convex half).
+- Caveat on metrics: an earlier `cKDTree` point-to-VERTEX gap inflated coarse-section numbers ~7mm
+  (half an edge length). Trust `diag_variants.py` (resamples reb to 480 pts) + the overlay PNGs.
+- `measure_v3.py` has a ~1.57mm Z-misregistration: it sets each mesh's TOP rim to z=0, but reb's top is
+  155.43 (top 1.6mm deferred) vs source 157 -> reb shifts +1.57mm in z, smearing the saddle. Align by
+  base-z (absolute z from the base) for a clean body number; the per-section diags already do.
+
+## What the loft distortion really tracks (sharpened) + UPDATE: convex hull is NOT enough
+Refined with `diag_convex.py`: replacing each section by its CONVEX HULL (dip filled to the horn chord),
+dense+ruled, did NOT collapse the gap — lower sections stayed 4-14mm, non-monotonic. So the trigger is
+NOT concavity per se; it's strong NON-CIRCULARITY of the lower sections combined with INCONSISTENT wire
+STRUCTURE across levels: `uniform_arcs` emits a different line/arc pattern (and the hull a different
+vertex count) per section, so ThruSections has no 1:1 edge correspondence and falls back to a smoothed
+approx that distorts the elongated/saddle sections. Near-circular upper sections survive because their
+perimeter-fraction points correspond well level-to-level; elongated lower ones don't. Confirmed invariant
+across smooth/ruled, 8/15 levels, arc/line, and convex-hull — none fix the lower band.
+
+## NEXT — feature-LOCKED correspondence is the real lever (build it first)
+The loft needs IDENTICAL wire structure with vertices at CORRESPONDING FEATURES on every section. All
+sections are symmetric about x=0 and share the SAME cardinal landmarks (floor-center=min-y, two side
+max-|x|, two horns, dip-center=top). Plan:
+1. Per section, detect the cardinal landmarks (robust via the x=0 symmetry: min-y, max-x, the +y horn/dip).
+2. Resample EQUAL point counts BETWEEN each pair of corresponding landmarks (e.g. K pts floor->side,
+   K side->horn, ...). Now vertex i is the SAME feature on every level -> twist-free, consistent structure.
+3. Fit arc/line per inter-landmark span (stays analytic) — same edge count/type pattern every section.
+4. Dense levels + ruled loft outer & inner -> subtract. Re-run diag_variants; target <1mm at-plane.
+THEN, if the top dip is still a concave-skin problem, model it as a SUBTRACTED scoop (symmetric, half+
+mirror) on a convex body. THEN the open mouth (z0-14): saddle flare + 2 clip-ears + sealing lip.
+Caveat: the convex-loft + dip-cut idea is still viable but ONLY on top of consistent feature-locked
+sections — convexity alone (diag_convex) was disproven.
+Tools this session (all in spike/, reusable): measure_v3.py, diag_bodygap.py, diag_decomp.py,
+diag_probe.py, diag_variants.py, diag_arcsign.py, diag_angular.py, diag_alllines.py.
