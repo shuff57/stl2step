@@ -5,3 +5,6 @@ __pycache__/
 /build/
 /dist/
 .worktrees/
+
+# generated mesh outputs (regenerable)
+spike/outputs_reb/

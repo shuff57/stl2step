@@ -1,0 +1,609 @@
+import json
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from cad_khana import draw, environment, viewer
+from cad_khana.cli import app
+
+runner = CliRunner()
+
+
+def test_version_prints_and_exits_zero():
+    result = runner.invoke(app, ["--version"])
+    assert result.exit_code == 0
+    assert "khana" in result.stdout
+
+
+def test_build_runs_successful_script(tmp_path: Path):
+    out = tmp_path / "out"
+    script = tmp_path / "good.py"
+    script.write_text(
+        "from build123d import Box, BuildPart\n"
+        "from cad_khana.mechanism.assembly import Assembly\n"
+        "from cad_khana.mechanism.check import check\n"
+        "\n"
+        "with BuildPart() as p:\n"
+        "    Box(10, 10, 10)\n"
+        f"check(Assembly().with_part('cube', p.part), out=r'{out}')\n"
+    )
+    result = runner.invoke(app, ["build", str(script)])
+    assert result.exit_code == 0, result.output
+    data = json.loads((out / "mechanism.json").read_text())
+    assert data["status"] == "ok"
+    assert data["parts"]["cube"]["volume_mm3"] > 0
+
+
+def test_view_pushes_named_parts_to_viewer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    calls: list[dict] = []
+
+    def fake_show(*cad_objs, **kwargs):
+        calls.append({"count": len(cad_objs), "names": kwargs.get("names")})
+
+    monkeypatch.setattr(viewer, "show", fake_show)
+
+    out = tmp_path / "out"
+    script = tmp_path / "asm.py"
+    script.write_text(
+        "from build123d import Box, BuildPart, Location\n"
+        "from cad_khana.mechanism.assembly import Assembly\n"
+        "from cad_khana.mechanism.check import check\n"
+        "\n"
+        "with BuildPart() as a:\n"
+        "    Box(10, 10, 10)\n"
+        "with BuildPart() as b:\n"
+        "    Box(5, 5, 5)\n"
+        "check(\n"
+        "    Assembly()\n"
+        "        .with_part('big', a.part)\n"
+        "        .with_part('small', b.part, location=Location((20, 0, 0))),\n"
+        f"    out=r'{out}',\n"
+        ")\n"
+    )
+    result = runner.invoke(app, ["view", str(script)])
+    assert result.exit_code == 0, result.output
+    assert calls == [{"count": 2, "names": ["big", "small"]}]
+    assert not viewer.auto_enabled(), "auto-view toggle must be cleared after view"
+
+
+def test_build_does_not_push_to_viewer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    calls: list[None] = []
+    monkeypatch.setattr(viewer, "show", lambda *a, **kw: calls.append(None))
+
+    out = tmp_path / "out"
+    script = tmp_path / "good.py"
+    script.write_text(
+        "from build123d import Box, BuildPart\n"
+        "from cad_khana.mechanism.assembly import Assembly\n"
+        "from cad_khana.mechanism.check import check\n"
+        "\n"
+        "with BuildPart() as p:\n"
+        "    Box(10, 10, 10)\n"
+        f"check(Assembly().with_part('cube', p.part), out=r'{out}')\n"
+    )
+    result = runner.invoke(app, ["build", str(script)])
+    assert result.exit_code == 0, result.output
+    assert calls == []
+
+
+def test_check_writes_diagnostics_without_exports(tmp_path: Path):
+    out = tmp_path / "out"
+    script = tmp_path / "good.py"
+    script.write_text(
+        "from build123d import Box, BuildPart\n"
+        "from cad_khana.mechanism.assembly import Assembly\n"
+        "from cad_khana.mechanism.check import check\n"
+        "\n"
+        "with BuildPart() as p:\n"
+        "    Box(10, 10, 10)\n"
+        f"check(Assembly().with_part('cube', p.part), out=r'{out}')\n"
+    )
+    result = runner.invoke(app, ["check", str(script)])
+    assert result.exit_code == 0, result.output
+    data = json.loads((out / "mechanism.json").read_text())
+    assert data["status"] == "ok"
+    assert data["exports"] == []
+    assert not (out / "assembly.stl").exists()
+    assert not (out / "assembly.step").exists()
+
+
+def test_build_after_check_still_exports(tmp_path: Path):
+    out = tmp_path / "out"
+    script = tmp_path / "good.py"
+    script.write_text(
+        "from build123d import Box, BuildPart\n"
+        "from cad_khana.mechanism.assembly import Assembly\n"
+        "from cad_khana.mechanism.check import check\n"
+        "\n"
+        "with BuildPart() as p:\n"
+        "    Box(10, 10, 10)\n"
+        f"check(Assembly().with_part('cube', p.part), out=r'{out}')\n"
+    )
+    runner.invoke(app, ["check", str(script)])
+    result = runner.invoke(app, ["build", str(script)])
+    assert result.exit_code == 0, result.output
+    assert (out / "assembly.stl").exists()
+    assert (out / "assembly.step").exists()
+
+
+def test_draw_writes_png_views(tmp_path: Path):
+    out = tmp_path / "out"
+    views = tmp_path / "views"
+    script = tmp_path / "asm.py"
+    script.write_text(
+        "from build123d import Box, BuildPart\n"
+        "from cad_khana.mechanism.assembly import Assembly\n"
+        "from cad_khana.mechanism.check import check\n"
+        "\n"
+        "with BuildPart() as p:\n"
+        "    Box(10, 10, 10)\n"
+        f"check(Assembly().with_part('cube', p.part), out=r'{out}')\n"
+    )
+    result = runner.invoke(
+        app, ["draw", str(script), "--views-dir", str(views)]
+    )
+    assert result.exit_code == 0, result.output
+    expected = {
+        "top.png", "bottom.png", "front.png", "back.png",
+        "left.png", "right.png",
+        "iso_ne.png", "iso_nw.png", "iso_se.png", "iso_sw.png",
+    }
+    assert expected == {p.name for p in views.iterdir()}
+    assert not draw.auto_enabled(), "draw auto toggle must be cleared"
+
+
+def test_build_writes_error_diagnostics_on_script_failure(tmp_path: Path):
+    script = tmp_path / "bad.py"
+    script.write_text("raise RuntimeError('kaboom')\n")
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["build", str(script), "--out", str(out)])
+    assert result.exit_code == 1
+    data = json.loads((out / "mechanism.json").read_text())
+    assert data["status"] == "error"
+    assert "kaboom" in data["error"]
+    assert data["parts"] == {}
+
+
+def test_inspect_runs_from_script(tmp_path: Path):
+    out = tmp_path / "out"
+    script = tmp_path / "asm.py"
+    script.write_text(
+        "from build123d import Box, BuildPart\n"
+        "from cad_khana.mechanism.assembly import Assembly\n"
+        "from cad_khana.mechanism.check import check\n"
+        "from cad_khana.printability.inspect import inspect\n"
+        "from cad_khana.printability.methods import FDM\n"
+        "\n"
+        "with BuildPart() as p:\n"
+        "    Box(10, 10, 10)\n"
+        f"check(Assembly().with_part('cube', p.part), out=r'{out}')\n"
+        f"inspect(p.part, method=FDM(wall_min_mm=1.0, overhang_max_deg=95.0), out=r'{out}', name='cube')\n"
+    )
+    result = runner.invoke(app, ["check", str(script)])
+    assert result.exit_code == 0, result.output
+    assert (out / "mechanism.json").exists()
+    assert (out / "cube-printability.json").exists()
+
+
+def test_relative_out_anchors_to_script_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A script's relative ``out=`` lands next to the script, not in cwd."""
+    script_dir = tmp_path / "module"
+    script_dir.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    script = script_dir / "asm.py"
+    script.write_text(
+        "from build123d import Box, BuildPart\n"
+        "from cad_khana.mechanism.assembly import Assembly\n"
+        "from cad_khana.mechanism.check import check\n"
+        "from cad_khana.printability.inspect import inspect\n"
+        "from cad_khana.printability.methods import FDM\n"
+        "\n"
+        "with BuildPart() as p:\n"
+        "    Box(10, 10, 10)\n"
+        "check(Assembly().with_part('cube', p.part), out='outputs')\n"
+        "inspect(p.part, method=FDM(wall_min_mm=1.0, overhang_max_deg=95.0),"
+        " out='outputs', name='cube')\n"
+    )
+    result = runner.invoke(app, ["check", str(script)])
+    assert result.exit_code == 0, result.output
+    assert (script_dir / "outputs" / "mechanism.json").exists()
+    assert (script_dir / "outputs" / "cube-printability.json").exists()
+    assert not (elsewhere / "outputs").exists()
+
+
+def test_cli_default_error_diagnostics_anchored_to_script(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """``khana build`` without ``--out`` writes error diagnostics next to the script."""
+    script_dir = tmp_path / "module"
+    script_dir.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    script = script_dir / "bad.py"
+    script.write_text("raise RuntimeError('kaboom')\n")
+    result = runner.invoke(app, ["build", str(script)])
+    assert result.exit_code == 1
+    data = json.loads((script_dir / "outputs" / "mechanism.json").read_text())
+    assert data["status"] == "error"
+    assert "kaboom" in data["error"]
+    assert not (elsewhere / "outputs").exists()
+
+
+def test_cli_explicit_out_stays_cwd_relative(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """An explicit ``--out custom`` is taken cwd-relative (user-typed)."""
+    script_dir = tmp_path / "module"
+    script_dir.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    script = script_dir / "bad.py"
+    script.write_text("raise RuntimeError('kaboom')\n")
+    result = runner.invoke(app, ["build", str(script), "--out", "custom"])
+    assert result.exit_code == 1
+    assert (elsewhere / "custom" / "mechanism.json").exists()
+
+
+def _cube_script(out: Path) -> str:
+    return (
+        "from build123d import Box, BuildPart\n"
+        "from cad_khana.mechanism.assembly import Assembly\n"
+        "from cad_khana.mechanism.check import check\n"
+        "\n"
+        "with BuildPart() as p:\n"
+        "    Box(10, 10, 10)\n"
+        f"check(Assembly().with_part('cube', p.part), out=r'{out}')\n"
+    )
+
+
+def test_draw_svg_format_writes_svg_views(tmp_path: Path):
+    out = tmp_path / "out"
+    views = tmp_path / "views"
+    script = tmp_path / "asm.py"
+    script.write_text(_cube_script(out))
+    result = runner.invoke(
+        app, ["draw", str(script), "--views-dir", str(views), "--format", "svg"]
+    )
+    assert result.exit_code == 0, result.output
+    expected = {
+        "top.svg", "bottom.svg", "front.svg", "back.svg",
+        "left.svg", "right.svg",
+        "iso_ne.svg", "iso_nw.svg", "iso_se.svg", "iso_sw.svg",
+    }
+    actual = {p.name for p in views.iterdir()}
+    assert expected == actual
+    assert not any(p.suffix == ".png" for p in views.iterdir())
+
+
+def test_draw_svg_files_are_valid_xml(tmp_path: Path):
+    import xml.etree.ElementTree as ET
+
+    out = tmp_path / "out"
+    views = tmp_path / "views"
+    script = tmp_path / "asm.py"
+    script.write_text(_cube_script(out))
+    runner.invoke(
+        app, ["draw", str(script), "--views-dir", str(views), "--format", "svg"]
+    )
+    for svg_file in views.glob("*.svg"):
+        ET.parse(svg_file)  # raises if invalid XML
+
+
+def test_draw_both_format_writes_png_and_svg(tmp_path: Path):
+    out = tmp_path / "out"
+    views = tmp_path / "views"
+    script = tmp_path / "asm.py"
+    script.write_text(_cube_script(out))
+    result = runner.invoke(
+        app, ["draw", str(script), "--views-dir", str(views), "--format", "both"]
+    )
+    assert result.exit_code == 0, result.output
+    names = {p.name for p in views.iterdir()}
+    for view in (
+        "top", "bottom", "front", "back", "left", "right",
+        "iso_ne", "iso_nw", "iso_se", "iso_sw",
+    ):
+        assert f"{view}.png" in names
+        assert f"{view}.svg" in names
+
+
+def test_draw_default_format_unchanged(tmp_path: Path):
+    out = tmp_path / "out"
+    views = tmp_path / "views"
+    script = tmp_path / "asm.py"
+    script.write_text(_cube_script(out))
+    result = runner.invoke(
+        app, ["draw", str(script), "--views-dir", str(views)]
+    )
+    assert result.exit_code == 0, result.output
+    names = {p.name for p in views.iterdir()}
+    assert any(n.endswith(".png") for n in names)
+    assert not any(n.endswith(".svg") for n in names)
+
+
+def test_draw_svg_themeable_adds_classes(tmp_path: Path):
+    out = tmp_path / "out"
+    views = tmp_path / "views"
+    script = tmp_path / "asm.py"
+    script.write_text(_cube_script(out))
+    result = runner.invoke(
+        app,
+        ["draw", str(script), "--views-dir", str(views),
+         "--format", "svg", "--themeable"],
+    )
+    assert result.exit_code == 0, result.output
+    svg = (views / "front.svg").read_text()
+    assert 'class="cad-visible"' in svg
+    # Inline stroke must remain as a fallback for non-CSS renderers.
+    assert 'stroke="rgb(0,0,0)"' in svg
+
+
+def test_draw_svg_default_no_classes(tmp_path: Path):
+    out = tmp_path / "out"
+    views = tmp_path / "views"
+    script = tmp_path / "asm.py"
+    script.write_text(_cube_script(out))
+    runner.invoke(
+        app, ["draw", str(script), "--views-dir", str(views), "--format", "svg"]
+    )
+    svg = (views / "front.svg").read_text()
+    assert "class=" not in svg
+
+
+def _cylinder_script(out: Path) -> str:
+    return (
+        "from build123d import BuildPart, Cylinder\n"
+        "from cad_khana.mechanism.assembly import Assembly\n"
+        "from cad_khana.mechanism.check import check\n"
+        "\n"
+        "with BuildPart() as p:\n"
+        "    Cylinder(radius=5, height=10)\n"
+        f"check(Assembly().with_part('cyl', p.part), out=r'{out}')\n"
+    )
+
+
+def test_draw_svg_cube_has_no_arcs(tmp_path: Path):
+    out = tmp_path / "out"
+    views = tmp_path / "views"
+    script = tmp_path / "asm.py"
+    script.write_text(_cube_script(out))
+    runner.invoke(
+        app, ["draw", str(script), "--views-dir", str(views), "--format", "svg"]
+    )
+    svg = (views / "iso_se.svg").read_text()
+    assert "<polyline" in svg
+    assert "<path" not in svg
+
+
+def test_draw_svg_cylinder_emits_arc_paths(tmp_path: Path):
+    out = tmp_path / "out"
+    views = tmp_path / "views"
+    script = tmp_path / "asm.py"
+    script.write_text(_cylinder_script(out))
+    result = runner.invoke(
+        app, ["draw", str(script), "--views-dir", str(views), "--format", "svg"]
+    )
+    assert result.exit_code == 0, result.output
+    iso = (views / "iso_se.svg").read_text()
+    assert "<path d=" in iso
+    assert " A " in iso
+
+
+def test_draw_svg_cylinder_top_view_is_full_circle(tmp_path: Path):
+    out = tmp_path / "out"
+    views = tmp_path / "views"
+    script = tmp_path / "asm.py"
+    script.write_text(_cylinder_script(out))
+    runner.invoke(
+        app, ["draw", str(script), "--views-dir", str(views), "--format", "svg"]
+    )
+    top = (views / "top.svg").read_text()
+    import re
+
+    paths = re.findall(r'<path d="([^"]+)"', top)
+    assert paths, "top view of a cylinder should contain at least one arc path"
+    full_circles = [d for d in paths if d.count(" A ") == 2]
+    assert full_circles, (
+        f"expected at least one two-arc full circle in top view, got: {paths}"
+    )
+
+
+def test_draw_svg_top_view_dedupes_silhouette(tmp_path: Path):
+    """HLR emits the cylinder rim as both visible and hidden when looking
+    down the axis; the draw pass must drop the hidden duplicate."""
+    out = tmp_path / "out"
+    views = tmp_path / "views"
+    script = tmp_path / "asm.py"
+    script.write_text(_cylinder_script(out))
+    runner.invoke(
+        app, ["draw", str(script), "--views-dir", str(views), "--format", "svg"]
+    )
+    top = (views / "top.svg").read_text()
+    import re
+
+    paths = re.findall(r'<path d="([^"]+)"', top)
+    # The cylinder's top rim is one closed circle; with dedupe we should
+    # see exactly one path for it, not two coincident copies.
+    assert len(paths) == 1, f"expected 1 deduped silhouette path, got {len(paths)}"
+
+
+def test_draw_svg_cylinder_themeable_classes_on_paths(tmp_path: Path):
+    out = tmp_path / "out"
+    views = tmp_path / "views"
+    script = tmp_path / "asm.py"
+    script.write_text(_cylinder_script(out))
+    runner.invoke(
+        app,
+        ["draw", str(script), "--views-dir", str(views),
+         "--format", "svg", "--themeable"],
+    )
+    svg = (views / "iso_se.svg").read_text()
+    assert '<path' in svg
+    import re
+
+    for path_tag in re.findall(r"<path[^/]*/>", svg):
+        assert 'class="cad-' in path_tag, path_tag
+
+
+def test_draw_view_subset_writes_only_requested(tmp_path: Path):
+    out = tmp_path / "out"
+    views = tmp_path / "views"
+    script = tmp_path / "asm.py"
+    script.write_text(_cube_script(out))
+    result = runner.invoke(
+        app,
+        ["draw", str(script), "--views-dir", str(views), "--view", "top,iso_ne"],
+    )
+    assert result.exit_code == 0, result.output
+    names = {p.name for p in views.iterdir()}
+    assert names == {"top.png", "iso_ne.png"}
+
+
+def test_draw_view_unknown_name_fails(tmp_path: Path):
+    out = tmp_path / "out"
+    views = tmp_path / "views"
+    script = tmp_path / "asm.py"
+    script.write_text(_cube_script(out))
+    result = runner.invoke(
+        app,
+        ["draw", str(script), "--views-dir", str(views), "--view", "isometric"],
+    )
+    assert result.exit_code == 2
+    assert "isometric" in result.output
+
+
+def _two_part_script(out: Path) -> str:
+    return (
+        "from build123d import Box, BuildPart, Location\n"
+        "from cad_khana.mechanism.assembly import Assembly\n"
+        "from cad_khana.mechanism.check import check\n"
+        "\n"
+        "with BuildPart() as a:\n"
+        "    Box(40, 40, 40)\n"
+        "with BuildPart() as b:\n"
+        "    Box(2, 2, 2)\n"
+        "check(\n"
+        "    Assembly()\n"
+        "        .with_part('big', a.part)\n"
+        "        .with_part('small', b.part, location=Location((100, 0, 0))),\n"
+        f"    out=r'{out}',\n"
+        ")\n"
+    )
+
+
+def test_draw_part_scopes_to_named_part(tmp_path: Path):
+    """`--part small` should frame and draw only `small`, not the big
+    box 100mm away. The post-projection canvas-fit transform makes this
+    observable: the lines in `small`'s view should occupy most of the
+    canvas instead of a tiny corner."""
+    out = tmp_path / "out"
+    views_all = tmp_path / "views_all"
+    views_part = tmp_path / "views_part"
+    script = tmp_path / "asm.py"
+    script.write_text(_two_part_script(out))
+
+    runner.invoke(
+        app,
+        ["draw", str(script), "--views-dir", str(views_all),
+         "--format", "svg", "--view", "front"],
+    )
+    result = runner.invoke(
+        app,
+        ["draw", str(script), "--views-dir", str(views_part),
+         "--format", "svg", "--view", "front", "--part", "small"],
+    )
+    assert result.exit_code == 0, result.output
+    # Both runs produce a front.svg; the two SVGs must differ in their
+    # polyline coordinates because one frames a 100mm-wide spread, the
+    # other a 2mm cube.
+    svg_all = (views_all / "front.svg").read_text()
+    svg_part = (views_part / "front.svg").read_text()
+    assert svg_all != svg_part
+
+
+def _fake_report(viewer_reachable: bool) -> environment.EnvironmentReport:
+    return environment.EnvironmentReport(
+        cad_khana="0.0.0",
+        python="3.13.0",
+        build123d="0.10.0",
+        bd_warehouse="0.2.0",
+        ocp_vscode=environment.ViewerStatus(
+            importable=True,
+            reachable=viewer_reachable,
+            error=None if viewer_reachable else "no listener on port 3939",
+        ),
+        schema_version="0.2",
+        status="ok" if viewer_reachable else "degraded",
+    )
+
+
+def test_status_emits_required_keys(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(environment, "probe", lambda: _fake_report(False))
+    result = runner.invoke(app, ["status"])
+    data = json.loads(result.stdout)
+    assert {
+        "cad_khana", "python", "build123d", "bd_warehouse",
+        "ocp_vscode", "schema_version", "status",
+    } <= data.keys()
+    assert data["status"] in {"ok", "degraded"}
+    assert {"importable", "reachable", "error"} == data["ocp_vscode"].keys()
+
+
+def test_status_exits_zero_when_viewer_reachable(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(environment, "probe", lambda: _fake_report(True))
+    result = runner.invoke(app, ["status"])
+    assert result.exit_code == 0
+    assert json.loads(result.stdout)["status"] == "ok"
+
+
+def test_status_exits_nonzero_when_viewer_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(environment, "probe", lambda: _fake_report(False))
+    result = runner.invoke(app, ["status"])
+    assert result.exit_code == 1
+    data = json.loads(result.stdout)
+    assert data["status"] == "degraded"
+    assert data["ocp_vscode"]["reachable"] is False
+
+
+def test_status_real_probe_runs_and_returns_json():
+    """Smoke test: actually probe the environment. Viewer probably isn't
+    listening in CI, so exit code may be 1; the JSON must still parse and
+    carry all required keys."""
+    result = runner.invoke(app, ["status"])
+    assert result.exit_code in (0, 1), result.output
+    data = json.loads(result.stdout)
+    assert data["schema_version"] == "0.2"
+    assert isinstance(data["ocp_vscode"]["reachable"], bool)
+
+
+def test_draw_part_unknown_name_fails(tmp_path: Path):
+    """An unknown --part is a ValueError from draw(), surfaced by the
+    CLI as a nonzero exit. The mechanism diagnostics themselves still
+    landed correctly before the draw step ran, so we assert on the
+    CLI failure and the diagnostic message rather than overwritten JSON."""
+    out = tmp_path / "out"
+    views = tmp_path / "views"
+    script = tmp_path / "asm.py"
+    script.write_text(_cube_script(out))
+    result = runner.invoke(
+        app,
+        ["draw", str(script), "--views-dir", str(views), "--part", "nope"],
+    )
+    assert result.exit_code == 1
+    assert "nope" in result.output
