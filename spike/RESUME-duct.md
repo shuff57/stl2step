@@ -27,6 +27,18 @@ box-cut for the catch; the trough as a clamped wall; FUSE onto the body. extrude
 correspondence wall. Gate each feature vs source (per-feature, not global RMS). Stable artifact today =
 the good-general-shape 11/11 duct (body 1:1; mouth ears/notches approximate). Validated method: mouth_seg.py.
 
+### EXTRUDE-STACK attempt (mouth_build5.py) — de-mangles the ears LOCALLY but does NOT complete cleanly
+Built the mouth as a per-z-slab EXTRUDE stack (extrude real split outer face - inner face, union slabs,
+fuse to body). RESULT: the LOWER ear slabs (z0-7) come out as a CLEAN 2mm saddle wall WITH the bayonet step
+and clean ear tips (proof: `diag_v5sec.png` z=3 — clearly de-mangled vs the filled-plug smear). BUT it does
+NOT complete into a clean full duct: (a) the z8-12 transition slabs FAIL the boolean (`BRep_API: command not
+done`) where the open mouth closes -> a gap; (b) the thin-ear inner via shapely buffer(-2) PINCHES to a
+MultiPolygon (wall ~vanishes); (c) the open-top box cut + lip interact badly. Net both-direction surface:
+reb->src z0-157 p95 30mm / cov@2mm 67% -- WORSE than the committed filled-plug duct (0.9mm / 98.5%). So the
+extrude-stack proves the ears CAN be de-mangled with real faces, but robust COMPLETION (the z7-14 open->closed
+transition + thin-wall inner) is unsolved. NOT shipped (would regress the good duct). The committed 11/11
+duct stands. Remaining: a robust z7-14 transition (the open-trough -> closed-tube rim) is the true crux."
+
 ---
 
 ## ★★ UPDATE 12 (2026-06-19) — MOUTH folded into reverse_engineer.py: ears + open top, gate 11/11, surface-validated
