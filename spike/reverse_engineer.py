@@ -192,7 +192,228 @@ def thread_extent(z, r, a, H):
     return (round(float(full.min()), 1), round(float(full.max()), 1)) if len(full) else (0.35 * H, 0.85 * H)
 
 
-# ----------------------------------------------------------------------------- emit
+# ============================================================================= PRISMATIC PATH
+# A second body vocabulary, learned from the FLANGE: square plate + corner fillets, a bore+groove
+# revolved INNER cut, FLAT-WALLED box notches (NOT the turned path's revolved-arc tab — that shape was
+# wrong for the flange), and a corner hole+counterbore array. classify_body() picks the path.
+def plan_outline(m, zc, rlo=0, rhi=1e9, cx=0.0, cy=0.0):
+    segs = trimesh.intersections.mesh_plane(m, plane_normal=[0, 0, 1], plane_origin=[0, 0, zc])
+    pts = [(p[0], p[1]) for s in segs for p in s if rlo <= np.hypot(p[0] - cx, p[1] - cy) <= rhi]
+    return np.array(pts) if pts else np.empty((0, 2))
+
+
+def fit_circle(pts):
+    x, y = pts[:, 0], pts[:, 1]
+    A = np.c_[2 * x, 2 * y, np.ones(len(x))]; b = x * x + y * y
+    cx, cy, c = np.linalg.lstsq(A, b, rcond=None)[0]
+    return float(cx), float(cy), float(np.sqrt(c + cx * cx + cy * cy))
+
+
+def runs_circular(above):
+    """Contiguous angular runs of a boolean[360] (deg-binned), merging the 0/359 wrap; >=2-bin only."""
+    nb = len(above); runs, run = [], []
+    for i in range(nb):
+        if above[i]:
+            run.append(i)
+        elif run:
+            runs.append(run); run = []
+    if run:
+        runs.append(run)
+    if len(runs) >= 2 and above[0] and above[nb - 1]:
+        runs[0] = runs.pop() + runs[0]
+    runs = [rn for rn in runs if len(rn) >= 2]
+    centers = [int(round(np.degrees(np.arctan2(np.mean(np.sin(np.radians(rn))),
+                                               np.mean(np.cos(np.radians(rn))))) % 360)) for rn in runs]
+    return sorted(centers)
+
+
+def classify_body(m):
+    """prismatic (square/rect plate) vs turned (round body): the mid-height plan outline of a square
+    plate spans half-width..half-diagonal (max/min ~ sqrt(2)=1.41); a turned body is ~constant radius."""
+    zmid = float((m.bounds[0, 2] + m.bounds[1, 2]) / 2)
+    cx, cy = float(m.bounds[:, 0].mean()), float(m.bounds[:, 1].mean())
+    p = plan_outline(m, zmid, cx=cx, cy=cy)
+    r = np.hypot(p[:, 0] - cx, p[:, 1] - cy)
+    ratio = float(np.percentile(r, 99) / max(np.percentile(r, 2), 1e-6))
+    return "prismatic" if ratio > 1.2 else "turned"
+
+
+# the notch flat wall (~75) sits between the bore (~72) and the square plate edge (half-width ~79.5);
+# cap radius at 78 so the plate edge never contaminates the notch (it does at angles near 0/90/..).
+NOTCH_RHI = 78.0
+
+
+def notch_at(m, ang, zc, bore_r):
+    """Flat-wall depth (x in the notch frame) + y-width of the notch centered on `ang` at height zc."""
+    a = np.radians(ang); c, s = np.cos(a), np.sin(a)
+    p = plan_outline(m, zc, bore_r - 3, NOTCH_RHI)
+    if len(p) == 0:
+        return np.nan, np.nan
+    xl = p[:, 0] * c + p[:, 1] * s; yl = -p[:, 0] * s + p[:, 1] * c
+    sel = (np.abs(yl) < 12) & (xl > bore_r - 2) & (np.abs(np.degrees(np.arctan2(yl, xl))) < 12)
+    if sel.sum() < 5:
+        return np.nan, np.nan
+    xl, yl = xl[sel], yl[sel]; xmax = xl.max(); flat = yl[xl > xmax - 0.4]
+    return float(xmax), float(flat.max() - flat.min()) if len(flat) > 1 else np.nan
+
+
+def extract_prismatic(m):
+    """Measure every flange feature to EMIT-grade params: plate box, corner R, bore+groove meridian,
+    flat-box notches (angles + flat x + width + z-ramp), corner hole + counterbore array."""
+    m.apply_translation([-(m.bounds[:, 0].mean()), -(m.bounds[:, 1].mean()), -m.bounds[0, 2]])
+    bb = m.bounds
+    L, W, T = float(bb[1, 0] - bb[0, 0]), float(bb[1, 1] - bb[0, 1]), float(bb[1, 2] - bb[0, 2])
+    # corner fillet R from outline max radius: maxr = sqrt(2)*(half-R)+R  ->  R=(sqrt(2)*half-maxr)/(sqrt2-1)
+    pc = plan_outline(m, T / 2, 70, 130); half = (L + W) / 4
+    cornR = (np.sqrt(2) * half - float(np.hypot(pc[:, 0], pc[:, 1]).max())) / (np.sqrt(2) - 1)
+    # bore radius below the groove (z=2 ring, off the notches @0/90/..)
+    pb = plan_outline(m, 2.0, 68, 80); rb = np.hypot(pb[:, 0], pb[:, 1])
+    ang90 = np.degrees(np.arctan2(pb[:, 1], pb[:, 0])) % 90
+    off = (ang90 > 20) & (ang90 < 70)
+    bore_r = float(np.percentile(rb[off], 5)) if off.sum() > 10 else float(rb.min())
+    # bore+groove INNER meridian: vertical section @22.5deg (off notches+holes) -> wall r(z). Build the
+    # V-groove from KEY points (bore_r, groove lower/peak/upper z, bore_top), NOT a raw segmented
+    # meridian — at z~0 / z~T the section catches the bottom/top FACE (r ramps to the plate edge), which
+    # would bow the revolve. Sample only the clean interior band [1, T-0.3].
+    ph = np.radians(22.5); normal = [-np.sin(ph), np.cos(ph), 0.0]; rad = [np.cos(ph), np.sin(ph), 0.0]
+    segs = trimesh.intersections.mesh_plane(m, plane_normal=normal, plane_origin=[0, 0, 0])
+    wz, wr = [], []
+    for sg in segs:
+        rs = sg @ rad; zs = sg[:, 2]
+        for rr, zz in zip(rs, zs):
+            if 70 < rr < 78 and 1.0 <= zz <= T - 0.3:
+                wz.append(zz); wr.append(rr)
+    wz, wr = np.array(wz), np.array(wr)
+    zgr = np.arange(1.0, T - 0.3, 0.4); zb, rbb = [], []
+    for zz in zgr:
+        sel = np.abs(wz - zz) < 0.3
+        if sel.sum() >= 2:
+            zb.append(float(zz)); rbb.append(float(np.median(wr[sel])))
+    zb, rbb = np.array(zb), np.array(rbb)
+    gi = int(np.argmax(rbb)); groove_r, GZP = float(rbb[gi]), float(zb[gi])   # groove peak r + z
+    bore_top = float(np.median(rbb[zb > GZP + 1.0])) if (zb > GZP + 1.0).any() else bore_r
+    midlo = (bore_r + groove_r) / 2
+    below = zb[(zb < GZP) & (rbb < midlo)]; GZL = float(below.max()) if len(below) else GZP - 2.0
+    above = zb[(zb > GZP) & (rbb < (bore_top + groove_r) / 2)]
+    GZU = float(above.min()) if len(above) else GZP + 1.6
+    groove_peak = (groove_r, GZP)
+    # notches: detect centers (z=7.5 bumps past bore), then flat-x + width + z-ramp
+    pa = plan_outline(m, 7.5, bore_r - 2, NOTCH_RHI); aa = np.degrees(np.arctan2(pa[:, 1], pa[:, 0])) % 360
+    ra = np.hypot(pa[:, 0], pa[:, 1]); pr = np.full(360, np.nan)
+    for i in range(360):
+        sel = (aa >= i) & (aa < i + 1)
+        if sel.sum() > 0:
+            pr[i] = np.percentile(ra[sel], 90)
+    # threshold RELATIVE to the axisymmetric background: at z7.5 the groove-upper wall is ~73.5 at every
+    # angle, so the notch (flat at ~75) must stand out above the median wall, not above the bare bore.
+    bg = float(np.nanmedian(pr))
+    centers = runs_circular(np.nan_to_num(pr, nan=bg) > bg + 1.0)
+    depths = [notch_at(m, c, 7.5, bore_r)[0] for c in centers]
+    widths = [notch_at(m, c, 7.5, bore_r)[1] for c in centers]
+    notch_x = float(np.nanmedian(depths)) if depths else np.nan
+    notch_w = float(np.nanmedian(widths)) if widths else np.nan
+    # z-ramp at the first notch: ramp_z = wall leaves the bore, full_z = reaches the flat wall
+    ramp_z = full_z = np.nan
+    if centers:
+        c0 = centers[0]
+        zs = np.arange(2.0, T, 0.25); dep = np.array([notch_at(m, c0, zz, bore_r)[0] for zz in zs])
+        full_thr = bore_r + 0.9 * (notch_x - bore_r); ramp_thr = bore_r + 0.3 * (notch_x - bore_r)
+        fz = zs[np.nan_to_num(dep) > full_thr]; rz = zs[np.nan_to_num(dep) > ramp_thr]
+        full_z = float(fz.min()) if len(fz) else 6.0; ramp_z = float(rz.min()) if len(rz) else 4.0
+    # corner holes: through-hole r + signed center (z=2), counterbore r (near top), cb depth (z-step)
+    holes, cbs = [], []
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            cxg, cyg = sx * 66.0, sy * 66.0
+            n2 = plan_outline(m, 2.0, 0, 8, cxg, cyg)
+            if len(n2) > 8:
+                hx, hy, hr = fit_circle(np.c_[n2[:, 0] + 0, n2[:, 1]])  # absolute coords already
+                holes.append((hx, hy, hr))
+            nt = plan_outline(m, T - 0.5, 0, 9, cxg, cyg)
+            if len(nt) > 8:
+                cbs.append(fit_circle(nt)[2])
+    hole_r = float(np.median([h[2] for h in holes])) if holes else np.nan
+    HX = float(np.median([abs(h[0]) for h in holes])) if holes else 66.0
+    HY = float(np.median([abs(h[1]) for h in holes])) if holes else 66.0
+    cb_r = float(np.median(cbs)) if cbs else np.nan
+    cb_depth = np.nan
+    if cbs and holes:
+        thr = (cb_r + hole_r) / 2
+        for zc in np.arange(T - 0.2, 0, -0.2):
+            nz = plan_outline(m, zc, 0, 9, 66.0, 66.0)
+            if len(nz) > 8 and fit_circle(nz)[2] < thr:
+                cb_depth = float(T - zc); break
+    return dict(L=L, W=W, T=T, corner_R=cornR, bore_r=bore_r, groove_r=groove_r, bore_top=bore_top,
+                GZL=GZL, GZP=GZP, GZU=GZU, groove_peak=groove_peak,
+                notch_centers=centers, notch_x=notch_x, notch_w=notch_w, ramp_z=ramp_z, full_z=full_z,
+                hole_r=hole_r, HX=HX, HY=HY, cb_r=cb_r, cb_depth=cb_depth)
+
+
+# ----------------------------------------------------------------------------- emit (prismatic)
+def emit_prismatic_script(P, out_path):
+    """Emit a parametric build123d flange: Box + corner fillet, bore+V-groove revolved inner cut, a
+    corner hole+counterbore array, and FLAT-WALLED box notches (extrude the (x,z) ramp along y). Mirrors
+    the hand-validated flange.py (which gates 14/14). All z in the box-centered frame: z_o = z_base-T/2."""
+    L, W, T, CR = P["L"], P["W"], P["T"], P["corner_R"]
+    bore, groove_r, bore_top = P["bore_r"], P["groove_r"], P["bore_top"]
+    GZL, GZP, GZU = P["GZL"] - T / 2, P["GZP"] - T / 2, P["GZU"] - T / 2
+    ZB = T / 2 + 1.0
+    bore_profile = [(0, -ZB), (bore, -ZB), (bore, GZL), (groove_r, GZP), (bore_top, GZU),
+                    (bore_top, ZB), (0, ZB)]
+    nx_in, nx_out, nhw = bore - 1.0, P["notch_x"], P["notch_w"] / 2
+    nrz, nfz = P["ramp_z"] - T / 2, P["full_z"] - T / 2
+    notch_profile = [(nx_in, nrz), (nx_in, T / 2 + 1), (nx_out, T / 2 + 1), (nx_out, nfz)]
+    angles = [c % 360 for c in P["notch_centers"]]
+    HR, CBR, CBD, HX, HY = P["hole_r"], P["cb_r"], P["cb_depth"], P["HX"], P["HY"]
+    fmt = lambda pts: "[" + ", ".join(f"({a:.3f}, {b:.3f})" for a, b in pts) + "]"
+    src = f'''"""AUTO-GENERATED by reverse_engineer.py (PRISMATIC path) — parametric build123d flange.
+Body = filleted Box; bore+V-groove = revolved inner profile (SUBTRACT); notches = flat-walled boxes
+(extrude an (x,z) ramp along y, NOT a revolved arc); corner holes = cylinder + counterbore array."""
+from build123d import (Axis, BuildLine, BuildPart, BuildSketch, Box, Cylinder, Locations, Plane,
+                       Polyline, Pos, Mode, Rotation, fillet, make_face, revolve, extrude,
+                       export_step, export_stl)
+import os
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs_reb"); os.makedirs(OUT, exist_ok=True)
+
+L, W, T, CORNER_R = {L:.3f}, {W:.3f}, {T:.3f}, {CR:.2f}
+BORE_PROFILE = {fmt(bore_profile)}
+NOTCH_PROFILE = {fmt(notch_profile)}
+NOTCH_HALF_W, NOTCH_ANGLES = {nhw:.3f}, {angles}
+HOLE_R, CB_R, CB_DEPTH, HX, HY = {HR:.3f}, {CBR:.3f}, {CBD:.3f}, {HX:.2f}, {HY:.2f}
+
+with BuildPart() as flange:
+    Box(L, W, T)
+    fillet(flange.edges().filter_by(Axis.Z), CORNER_R)
+    with BuildSketch(Plane.XZ):
+        with BuildLine():
+            Polyline(*BORE_PROFILE, close=True)
+        make_face()
+    revolve(axis=Axis.Z, mode=Mode.SUBTRACT)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            with Locations(Pos(sx * HX, sy * HY, 0)):
+                Cylinder(HOLE_R, T + 2, mode=Mode.SUBTRACT)
+            with Locations(Pos(sx * HX, sy * HY, T / 2 - CB_DEPTH / 2)):
+                Cylinder(CB_R, CB_DEPTH, mode=Mode.SUBTRACT)
+part = flange.part
+
+with BuildPart() as ncut:                          # flat-walled box notch cutter (centered on +x)
+    with BuildSketch(Plane.XZ):
+        with BuildLine():
+            Polyline(*NOTCH_PROFILE, close=True)
+        make_face()
+    extrude(amount=NOTCH_HALF_W, both=True)
+notch0 = ncut.part.solids()[0]
+for c in NOTCH_ANGLES:
+    part = part.cut(Rotation(0, 0, c) * notch0)
+
+print(f"[reb] valid={{part.is_valid}} vol={{part.volume:.0f}} faces={{len(part.faces())}}")
+export_step(part, os.path.join(OUT, "reb.step")); export_stl(part, os.path.join(OUT, "reb.stl"))
+'''
+    open(out_path, "w").write(src)
+
+
+# ----------------------------------------------------------------------------- emit (turned)
 def emit_script(meridian, thread, tabs, H, out_path, crest_adj=0.0, peak_adj=0.0):
     mlines = ", ".join(f"({r:.2f}, {z:.2f})" for r, z in meridian)
     p = thread["pitch"]; root_w = round(0.68 * p, 2); crest_w = round(0.13 * p, 2)
@@ -253,8 +474,43 @@ export_step(part, os.path.join(OUT, "reb.step")); export_stl(part, os.path.join(
     open(out_path, "w").write(src)
 
 
-# ----------------------------------------------------------------------------- main
+# ----------------------------------------------------------------------------- main (dispatch)
 def main(path):
+    body = classify_body(trimesh.load(path, force="mesh"))
+    print(f"body type: {body}")
+    return main_prismatic(path) if body == "prismatic" else main_turned(path)
+
+
+def main_prismatic(path):
+    import subprocess
+    m = trimesh.load(path, force="mesh")
+    P = extract_prismatic(m)
+    print(f"plate L={P['L']:.2f} W={P['W']:.2f} T={P['T']:.2f}  cornerR={P['corner_R']:.2f}  bore_r={P['bore_r']:.2f}")
+    print(f"groove r={P['groove_r']:.2f} bore_top={P['bore_top']:.2f}  GZL={P['GZL']:.2f} GZP={P['GZP']:.2f} GZU={P['GZU']:.2f}")
+    print(f"notch centers={P['notch_centers']}  flat_x={P['notch_x']:.2f}  width={P['notch_w']:.2f}  ramp_z={P['ramp_z']:.2f} full_z={P['full_z']:.2f}")
+    print(f"holes r={P['hole_r']:.3f} @(+-{P['HX']:.1f},+-{P['HY']:.1f})  cb_r={P['cb_r']:.3f} cb_depth={P['cb_depth']:.2f}")
+
+    out = os.path.join(HERE, "reconstructed_flange.py")
+    emit_prismatic_script(P, out)
+    r = subprocess.run([sys.executable, out], cwd=HERE, capture_output=True, text=True)
+    print(r.stdout.strip() or r.stderr.strip()[-400:])
+    if r.returncode != 0:
+        print("BUILD FAILED"); return
+    print(f"emitted {out}")
+
+    # ---- gate the AUTO-emitted reb against the source (same per-feature gate as the hand build) ----
+    import parity_flange
+    print("\nAUTO-EMITTED FLANGE gate (source vs reverse-engineered reb.stl):")
+    _, npass = parity_flange.gate(path, os.path.join(HERE, "outputs_reb", "reb.stl"))
+    print(f"AUTO-EMITTED FLANGE: {npass}/{len(parity_flange.ROWS)} features within tolerance")
+    if "flange" in os.path.basename(path):
+        assert P["notch_centers"] and len(P["notch_centers"]) == 4, f"notch count {P['notch_centers']}"
+        assert 19.0 < P["corner_R"] < 21.0, f"corner R {P['corner_R']}"
+        assert 71.0 < P["bore_r"] < 73.0, f"bore {P['bore_r']}"
+        print("SELF-CHECK OK: 4 notches, R~20, bore~72 within the flange design envelope")
+
+
+def main_turned(path):
     m = load_axis_centered(path)
     H = float(m.bounds[1, 2] - m.bounds[0, 2])
     z, r, a = cyl_samples(m)

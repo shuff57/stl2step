@@ -121,9 +121,7 @@ def feats(m):
     }
 
 
-src = feats(load_centered(os.path.join(HERE, "source_flange.stl")))
-reb = feats(load_centered(os.path.join(HERE, "outputs_flange", "assembly.stl")))
-# (label, key, tolerance, units)
+# (label, key, tolerance, units) — module-level so reverse_engineer.py can import the gate
 ROWS = [("Plate length", "plate_L", 0.3, "mm"), ("Plate width", "plate_W", 0.3, "mm"),
         ("Plate thickness", "plate_T", 0.2, "mm"), ("Corner fillet R", "corner_R", 0.5, "mm"),
         ("Bore radius", "bore_r", 0.3, "mm"), ("Groove peak radius", "groove_peak_r", 0.3, "mm"),
@@ -131,16 +129,25 @@ ROWS = [("Plate length", "plate_L", 0.3, "mm"), ("Plate width", "plate_W", 0.3, 
         ("Notch depth (flat x)", "notch_depth", 0.4, "mm"), ("Notch width", "notch_width", 0.6, "mm"),
         ("Corner hole radius", "hole_r", 0.3, "mm"), ("Hole position r", "hole_pos", 0.5, "mm"),
         ("Counterbore radius", "cb_r", 0.4, "mm"), ("Counterbore depth", "cb_depth", 0.5, "mm")]
-table = []
-print(f"{'FEATURE':22} {'SOURCE':>9} {'REBUILD':>9} {'delta':>8}  TOL   PASS")
-npass = 0
-for label, k, tol, u in ROWS:
-    sv, rv = src[k], reb[k]; d = rv - sv; ok = bool(abs(d) <= tol)
-    npass += int(ok)
-    print(f"{label:22} {sv:9.3f} {rv:9.3f} {d:+8.3f}  {tol:<4} {'OK' if ok else 'XX'}")
-    table.append({"feature": label, "src": round(float(sv), 3), "reb": round(float(rv), 3),
-                  "delta": round(float(d), 3), "tol": tol, "unit": u, "pass": ok})
-print(f"\n{npass}/{len(ROWS)} features within tolerance")
-json.dump({"rows": table, "n_pass": int(npass), "n_total": len(ROWS)},
-          open(os.path.join(HERE, "dash", "parity_flange.json"), "w"), indent=2)
-print("wrote dash/parity_flange.json")
+
+
+def gate(src_path, reb_path):
+    """Measure src vs reb on every flange feature, print the table, return (rows, n_pass)."""
+    src = feats(load_centered(src_path)); reb = feats(load_centered(reb_path))
+    table = []; npass = 0
+    print(f"{'FEATURE':22} {'SOURCE':>9} {'REBUILD':>9} {'delta':>8}  TOL   PASS")
+    for label, k, tol, u in ROWS:
+        sv, rv = src[k], reb[k]; d = rv - sv; ok = bool(abs(d) <= tol); npass += int(ok)
+        print(f"{label:22} {sv:9.3f} {rv:9.3f} {d:+8.3f}  {tol:<4} {'OK' if ok else 'XX'}")
+        table.append({"feature": label, "src": round(float(sv), 3), "reb": round(float(rv), 3),
+                      "delta": round(float(d), 3), "tol": tol, "unit": u, "pass": ok})
+    print(f"\n{npass}/{len(ROWS)} features within tolerance")
+    return table, npass
+
+
+if __name__ == "__main__":
+    table, npass = gate(os.path.join(HERE, "source_flange.stl"),
+                        os.path.join(HERE, "outputs_flange", "assembly.stl"))
+    json.dump({"rows": table, "n_pass": int(npass), "n_total": len(ROWS)},
+              open(os.path.join(HERE, "dash", "parity_flange.json"), "w"), indent=2)
+    print("wrote dash/parity_flange.json")
