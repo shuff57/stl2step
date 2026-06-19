@@ -534,8 +534,11 @@ def _circ_md(P):
 
 
 def _anchor(loop):
-    """Roll a closed loop to start at the rightmost point + force CCW, so sections across z correspond."""
-    loop = np.roll(loop, -int(np.argmax(loop[:, 0])), axis=0)
+    """Roll a closed loop to start at the BOTTOM (min-y) point + force CCW, so sections across z
+    correspond. The saddle bottom and the circle bottom are the same feature at every height, so the
+    loft connects like-to-like (anchoring at the rightmost point twists, because that point's angular
+    position drifts as the saddle morphs into the offset circle)."""
+    loop = np.roll(loop, -int(np.argmin(loop[:, 1])), axis=0)
     a2 = np.sum(loop[:, 0] * np.roll(loop[:, 1], -1) - np.roll(loop[:, 0], -1) * loop[:, 1])
     return loop if a2 > 0 else loop[::-1]
 

@@ -28,19 +28,33 @@ def _center(m):
     return m
 
 
-def centered_mesh(rel):
+def _center_port(m):
+    """Center on the TOP circular port (xy) + base z. Used for the lofted DUCT: its bbox centroid is
+    skewed by the (currently unmodeled) bottom mouth/clip-ears, so a bbox center would misalign the
+    body; the port is the clean shared datum that aligns src and reb on the finished body."""
+    T = m.bounds[1, 2] - m.bounds[0, 2]
+    p = np.vstack(trimesh.intersections.mesh_plane(m, plane_normal=[0, 0, 1], plane_origin=[0, 0, m.bounds[0, 2] + 0.95 * T]))[:, :2]
+    x, y = p[:, 0], p[:, 1]; A = np.c_[2 * x, 2 * y, np.ones(len(x))]; b = x * x + y * y
+    cx, cy, _ = np.linalg.lstsq(A, b, rcond=None)[0]
+    m.apply_translation([-cx, -cy, -m.bounds[0, 2]])
+    return m
+
+
+def centered_mesh(rel, mode="bbox"):
     m = trimesh.load(os.path.join(HERE, rel))
     if isinstance(m, trimesh.Scene):
         m = m.dump(concatenate=True)
-    return _center(m)        # canonical frame: XY centre at origin, base at z=0
+    return _center_port(m) if mode == "port" else _center(m)   # canonical frame: XY centre, base z=0
 
 
-# part -> (source mesh, rebuild mesh). "recon" = the AUTO-GENERATED reverse_engineer.py output.
+# part -> (source mesh, rebuild mesh). "recon"/"duct" = AUTO-GENERATED reverse_engineer.py output.
 PARTS = {
     "bezel":  ("source_bezel.stl",  os.path.join("outputs_bezel", "assembly.stl")),
     "flange": ("source_flange.stl", os.path.join("outputs_flange", "assembly.stl")),
     "recon":  ("source_bezel.stl",  os.path.join("outputs_reb", "reb.stl")),
+    "duct":   ("source_intake.stl", os.path.join("outputs_reb", "duct.stl")),
 }
+CENTER_MODE = {"duct": "port"}                                  # parts that align on the port, not bbox
 
 
 def best_phase_deg(src, reb):
@@ -85,8 +99,9 @@ def heat_colors(d, tol):
 
 
 def process(name):
-    src = centered_mesh(PARTS[name][0]); reb = centered_mesh(PARTS[name][1])
-    phase = best_phase_deg(src, reb)
+    mode = CENTER_MODE.get(name, "bbox")
+    src = centered_mesh(PARTS[name][0], mode); reb = centered_mesh(PARTS[name][1], mode)
+    phase = 0 if mode == "port" else best_phase_deg(src, reb)   # duct: saddle fixes clocking, no search
     reb.apply_transform(trimesh.transformations.rotation_matrix(np.radians(phase), [0, 0, 1]))
 
     # distances both directions
@@ -141,6 +156,6 @@ def process(name):
 
 
 data = {"tol_mm": TOL, "version": int(time.time()),
-        "parts": {n: process(n) for n in ("bezel", "flange")}}
+        "parts": {n: process(n) for n in ("bezel", "flange", "duct")}}
 json.dump(data, open(os.path.join(DASH, "data.json"), "w"), indent=2)
 print("wrote", os.path.join(DASH, "data.json"), flush=True)
