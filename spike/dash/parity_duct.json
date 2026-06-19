@@ -12,8 +12,8 @@
     {
       "feature": "Wall thickness",
       "src": 4.213,
-      "reb": 3.928,
-      "delta": -0.286,
+      "reb": 3.984,
+      "delta": -0.23,
       "tol": 0.6,
       "unit": "mm",
       "pass": true
@@ -21,8 +21,8 @@
     {
       "feature": "Body width @40%",
       "src": 164.537,
-      "reb": 164.66,
-      "delta": 0.123,
+      "reb": 164.643,
+      "delta": 0.106,
       "tol": 1.0,
       "unit": "mm",
       "pass": true
@@ -39,8 +39,8 @@
     {
       "feature": "Body width @60%",
       "src": 157.468,
-      "reb": 157.617,
-      "delta": 0.149,
+      "reb": 157.602,
+      "delta": 0.134,
       "tol": 1.0,
       "unit": "mm",
       "pass": true
@@ -48,8 +48,8 @@
     {
       "feature": "Body height @60%",
       "src": 139.218,
-      "reb": 139.049,
-      "delta": -0.169,
+      "reb": 139.045,
+      "delta": -0.172,
       "tol": 1.0,
       "unit": "mm",
       "pass": true
@@ -57,7 +57,7 @@
     {
       "feature": "Body width @80%",
       "src": 151.186,
-      "reb": 151.389,
+      "reb": 151.388,
       "delta": 0.202,
       "tol": 1.0,
       "unit": "mm",
@@ -85,7 +85,7 @@
       "feature": "Bbox X (incl. mouth)",
       "src": 191.104,
       "reb": 191.104,
-      "delta": -0.0,
+      "delta": 0.0,
       "tol": 2.0,
       "unit": "mm",
       "pass": true

@@ -611,6 +611,20 @@ def mouth_plug(m, z, nbin=180, cy=-60.0):
     return _anchor(np.c_[np.interp(u, dd, env[:, 0]), np.interp(u, dd, env[:, 1])])
 
 
+LIP_Z0, LIP_Z1 = 5.0, 13.5                                    # sealing-lip inner ring band
+
+
+def lip_band(m, z, N=120):
+    """The lowest-centroid thin closed loop at z = the sealing-lip wall cross-section (an inner ring at
+    the trough floor). Returned as N resampled (x,y) for a baked extrude in the emitted script."""
+    ss = m.section(plane_origin=[0, 0, z], plane_normal=[0, 0, 1])
+    loops = [ss.vertices[e.points][:, :2] for e in ss.entities if len(e.points) > 8]
+    band = min(loops, key=lambda p: p[:, 1].mean())
+    d = np.r_[0, np.cumsum(np.hypot(*np.diff(band, axis=0).T))]
+    u = np.linspace(0, d[-1], N, endpoint=False)
+    return np.c_[np.interp(u, d, band[:, 0]), np.interp(u, d, band[:, 1])]
+
+
 def extract_lofted(m):
     from shapely.geometry import Polygon
     m.apply_translation([-(m.bounds[:, 0].mean()), -(m.bounds[:, 1].mean()), -m.bounds[0, 2]])
@@ -636,8 +650,10 @@ def extract_lofted(m):
     topsec = m.section(plane_origin=[0, 0, 0.95 * H], plane_normal=[0, 0, 1]); Pp, _ = topsec.to_2D()
     od = max(Pp.discrete, key=lambda d: trimesh.path.polygons.Polygon(d).area if len(d) > 3 else 0)
     cx, cy, port_R = fit_circle(od)
+    lip = lip_band(m, 0.5 * (LIP_Z0 + LIP_Z1))
     return dict(H=H, base_z=DUCT_BASE_FRAC * H, levels=levels, osec=osec, isec=isec,
                 port_R=port_R, port_cx=cx, port_cy=cy, wall=wall,
+                lip=[(float(x), float(y)) for x, y in lip], lip_z0=LIP_Z0, lip_z1=LIP_Z1,
                 bbox_x=float(bb[1, 0] - bb[0, 0]), bbox_y=float(bb[1, 1] - bb[0, 1]))
 
 
@@ -655,14 +671,20 @@ flare giving the ears/bbox). The mouth's open top is then CUT back out with an a
 loft is required: smooth BSpline self-intersects through the saddle->circle transition AND overshoots the
 flange spikes. Residual (documented): the open-top cut edge is a straight box vs the curved dip, and the
 clip notches + sealing lip are not yet modeled."""
-from build123d import (BuildSketch, BuildLine, Plane, RadiusArc, Line, make_face, loft, Box, Pos,
-                       export_stl, export_step)
+from build123d import (BuildSketch, BuildLine, Plane, RadiusArc, Line, Polyline, make_face, loft, Box,
+                       Pos, extrude, export_stl, export_step)
 import os
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs_reb"); os.makedirs(OUT, exist_ok=True)
 
 LEVELS = {[round(z, 2) for z in P["levels"]]}
 OSEC = {fmt_sec(P["osec"])}
 ISEC = {fmt_sec(P["isec"])}
+LIP = {[(round(x, 3), round(y, 3)) for x, y in P["lip"]]}
+LIP_Z0, LIP_Z1 = {P["lip_z0"]:.2f}, {P["lip_z1"]:.2f}
+
+def _solid(d):
+    s = d.solids() if hasattr(d, "solids") else []
+    return max(s, key=lambda x: x.volume) if len(s) else d
 
 def section(zc, arcs):
     with BuildSketch(Plane.XY.offset(zc)) as sk:
@@ -683,7 +705,13 @@ def wall_loft(secs):
 
 duct = wall_loft(OSEC) - wall_loft(ISEC)
 # open-top cut: remove the filled cap across the mouth opening (spare flanges |x|>78 + floor y<45)
-duct = duct - (Pos(0, 122.5, 6.75) * Box(156, 155, 13.5))
+duct = _solid(duct - (Pos(0, 122.5, 6.75) * Box(156, 155, 13.5)))
+# sealing lip: a thin inner ring at the trough floor, extruded over its z-band and fused
+with BuildSketch(Plane.XY.offset(LIP_Z0)) as _lk:
+    with BuildLine():
+        Polyline(*LIP, close=True)
+    make_face()
+duct = _solid(duct + extrude(_lk.sketch, amount=LIP_Z1 - LIP_Z0))
 print(f"[reb] valid={{duct.is_valid}} vol={{duct.volume:.0f}} faces={{len(duct.faces())}} solids={{len(duct.solids())}}")
 export_step(duct, os.path.join(OUT, "reb.step")); export_stl(duct, os.path.join(OUT, "reb.stl"))
 '''

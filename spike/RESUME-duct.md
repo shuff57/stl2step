@@ -19,6 +19,24 @@ the open-top cut is a STRAIGHT box vs the curved saddle dip (over/under-cuts the
 (rectangular cuts at |x|~70) + sealing lip (inner ring z5-13.5) not yet modeled. bezel 9/9, flange 14/14
 untouched. Diags: mouth_proto.py (filled-plug viz), mouth_build.py (standalone), diag_mouth3d.py, measure_mouth.py.
 
+## ★ UPDATE 13 (2026-06-19) — sealing LIP folded in; notch + curved-cut assessed and DROPPED (no measurable gain)
+Pushed the last three mouth features (`iterate_mouth.py` = fast load-step/cut/fuse/measure harness):
+- SEALING LIP: `lip_band(m,z)` extracts the lowest-centroid thin closed loop (the inner ring at the trough
+  floor, z5-13.5, x+-63, y-45..-71) -> baked into the emit, extruded LIP_Z0..LIP_Z1, fused. Helps the
+  MISSING side: src->reb mouth p95 5.21->4.87, +cov. KEPT (real feature, no regression). vol 175973->176513.
+- CLIP NOTCH: tried box cuts at the flange (x68-88, y-50..-24, z0-8). Barely moved the phantom (reb->src
+  p95 3.5->3.3) and over-cutting raised the MISSING side. The mouth phantom is NOT a discrete notch — it's
+  the filled-plug's broad few-mm approximation of the flange outline (angular max-radius smooths detail).
+  So a notch box is the wrong tool; DROPPED (honest: no measurable net gain). Fixing it needs better flange
+  section extraction, not a cut.
+- CURVED open-top cut: the residual map (`diag_residual.png`) shows the worst points are at the flange
+  corners + lip, NOT the cut edge, so curving the straight box cut wouldn't move the needle. DROPPED.
+FINAL honest surface (60k NN both ways): body z14-157 med 0.02mm / 99.7% cov@2mm; mouth z0-14 med ~0.8mm /
+p95 3.5-5.3mm / 80-86%; WHOLE PART med 0.03mm / 97-98% cov@2mm both directions. Gate 11/11. The residual
+(~3-5mm, mouth flange/notch detail) is at the filled-plug approximation limit — NEXT lever is a better mouth
+section extractor (true flange outline incl. notch), not more boolean features. New diags: diag_mouthcut.py,
+diag_residual.png, diag_notch.png, diag_lip.png, iterate_mouth.py.
+
 ---
 # (prior) Handoff — lofted DUCT, folded into reverse_engineer.py (BODY NOW 1:1 @0.23mm; only the mouth remains)
 
