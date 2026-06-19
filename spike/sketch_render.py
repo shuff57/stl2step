@@ -28,7 +28,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 import trimesh
 
-SRC = {"bezel": "source_bezel.stl", "flange": "source_flange.stl"}
+SRC = {"bezel": "source_bezel.stl", "flange": "source_flange.stl", "duct": "source_intake.stl"}
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 INK = "#13314f"      # drafting ink
@@ -613,11 +613,73 @@ def page_flange_detail(pdf, mass):
 
 
 # ======================================================================= main
+# ====================================================== DUCT geometry consts
+D = dict(BX=191.1, BY=178.5, H=157.0, PORT_OD=150.0, PORT_ID=146.0, WALL=2.0,
+         EAR_X=96.4, EAR_Y=118.7, NOTCH_X=70.0, LIP_Z0=5.0, LIP_Z1=13.5, PORT_CIRC_Z=132.0)
+
+
+# ===================================================================== PAGE 6
+def page_duct_views(pdf, mass):
+    d = D; H = d["H"]; BX = d["BX"]; BY = d["BY"]
+    fig = plt.figure(figsize=(16, 10))
+    frame(fig, "INTAKE DUCT", "twistlock part 3 of 3 — lofted saddle->round transition duct",
+          6, 6, "1:2.4",
+          ["ALL DIMENSIONS IN MM.  THIRD-ANGLE PROJECTION.",
+           "VIEWS DEPICT THE SOURCE SCAN (source_intake.stl); dims are measured nominals.",
+           "THIN-WALL SHELL t2.0 (uniform).  TOP PORT " + DIA + "150 / " + DIA + "146 (circular by z132).",
+           "BOTTOM MOUTH: open saddle trough, 2 side ears to |X|96 / Y119, sealing lip z5-13.5.",
+           "MIRROR-SYMMETRIC ABOUT THE X=0 PLANE (median residual 0.10).",
+           "REBUILD: ruled loft of analytic arc/line sections; body 1:1, mouth ears+open-top+lip."],
+          material="ABS/PC (est.)", mass_g=mass)
+    mesh = source_mesh("duct")
+
+    # FRONT VIEW (left) — SOURCE scan, the saddle->circle transition silhouette
+    ax = fig.add_axes([0.045, 0.30, 0.26, 0.62]); ax.set_aspect("equal"); ax.axis("off")
+    ax.plot([0, 0], [0, H], color=GREY, lw=0.4, ls="-.")
+    draw_lines(ax, mesh_lines(mesh, "front"), lw=0.4)
+    vdim(ax, 0, H, -BX/2-16, "157.00", ext_from=-BX/2)
+    hdim(ax, -BX/2, BX/2, H+12, "191.10  (ears)", ext_from=BX/2)
+    ddim(ax, d["PORT_OD"], 90, f"{DIA}150")
+    leader(ax, d["EAR_X"], 4, BX/2+8, 30, f"ear |X| 96.4\nz0-7", color=RED)
+    leader(ax, d["NOTCH_X"], -2, -BX/2-6, -24, f"clip notch |X|70", color=RED)
+    ax.text(0, -34, "FRONT VIEW", ha="center", fontsize=8, color=INK, fontweight="bold")
+    section_line(ax, 0, -22, H+4, "A")
+    ax.set_xlim(-BX/2-34, BX/2+30); ax.set_ylim(-38, H+22)
+
+    # SECTION A-A (middle) — REAL planar cut of the source mesh (x=0): shows the 2mm shell + mouth
+    ax = fig.add_axes([0.345, 0.30, 0.26, 0.62]); ax.set_aspect("equal"); ax.axis("off")
+    for poly in mesh_section(mesh, [1, 0, 0], "side"):
+        ax.add_patch(MplPolygon(poly, closed=True, fill=False, hatch="////", edgecolor=INK, lw=0.55))
+    vdim(ax, 0, H, BY/2+16, "157.00", ext_from=BY/2)
+    leader(ax, 0, H-1, BY/2+6, H+6, f"wall t2.0 / port {DIA}146 ID")
+    leader(ax, -BY/2+10, 9, -BY/2-12, 30, f"sealing lip\nz5-13.5", color=RED)
+    ax.text(0, -34, "SECTION A-A  (source cut, x=0)", ha="center", fontsize=8, color=INK, fontweight="bold")
+    ax.set_xlim(-BY/2-26, BY/2+34); ax.set_ylim(-38, H+22)
+
+    # TOP VIEW (lower-right) — SOURCE scan looking down: round port over the saddle/ear outline
+    ax = fig.add_axes([0.63, 0.30, 0.34, 0.30]); ax.set_aspect("equal"); ax.axis("off")
+    centerlines(ax)
+    draw_lines(ax, mesh_lines(mesh, "top"), lw=0.35)
+    ddim(ax, d["PORT_OD"], -45, f"{DIA}150")
+    hdim(ax, -BX/2, BX/2, -BY/2-12, "191.10", ext_from=-BY/2)
+    vdim(ax, -BY/2, BY/2, BX/2+12, "178.50", ext_from=BX/2)
+    ax.text(0, -BY/2-22, "TOP VIEW", ha="center", fontsize=8, color=INK, fontweight="bold")
+    ax.set_xlim(-BX/2-26, BX/2+26); ax.set_ylim(-BY/2-26, BY/2+14)
+
+    # ISOMETRIC (upper-right) — shaded SOURCE scan
+    ax3 = fig.add_axes([0.63, 0.60, 0.34, 0.34], projection="3d")
+    render_meshes(ax3, [(os.path.join(HERE, SRC["duct"]), (0.72, 0.78, 0.86), 0.0)], elev=18, azim=-58)
+    fig.text(0.80, 0.93, "ISOMETRIC — SOURCE SCAN", ha="center", fontsize=8, fontweight="bold", color=INK)
+    pdf.savefig(fig); fig.savefig(os.path.join(HERE, "sheet6_duct_views.png"), dpi=140)
+    plt.close(fig); print("page 6 (duct views) done")
+
+
 def main():
     def mass(path):
         m = _load(path); return m.volume/1000.0*DENSITY
     masses = {"bezel": mass(os.path.join(HERE, "outputs_bezel", "assembly.stl")),
-              "flange": mass(os.path.join(HERE, "outputs_flange", "assembly.stl"))}
+              "flange": mass(os.path.join(HERE, "outputs_flange", "assembly.stl")),
+              "duct": mass(os.path.join(HERE, "outputs_reb", "duct.stl"))}
     class _NullPdf:                                  # PNG sheets still write if every PDF is locked
         def savefig(self, *a, **k): pass
         def __enter__(self): return self
@@ -638,6 +700,7 @@ def main():
         page_bezel_detail(pdf, masses["bezel"])
         page_flange_views(pdf, masses["flange"])
         page_flange_detail(pdf, masses["flange"])
+        page_duct_views(pdf, masses["duct"])
     print("wrote", pdf_path or "(PNG sheets only — all PDF targets locked, close the viewer to refresh the PDF)")
 
 

@@ -7,6 +7,8 @@
    padding:0 14px;background:#161b22;border-bottom:1px solid #30363d;z-index:5}
  button{background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:5px 12px;cursor:pointer;font:inherit}
  button.on{background:#238636;color:#fff;border-color:#238636;font-weight:600}
+ select{background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:5px 10px;cursor:pointer;font:inherit;font-weight:600}
+ select:hover{border-color:#58a6ff}
  #wrap{position:fixed;top:42px;left:0;bottom:0;right:320px}
  #c{width:100%;height:100%;display:block}
  #side{position:fixed;top:42px;right:0;bottom:0;width:320px;background:#0f141b;border-left:1px solid #30363d;
@@ -45,7 +47,11 @@
 </style></head><body>
 <div id="bar">
   <b style="color:#58a6ff">reSHape</b>
-  <span>part:</span><button id="pB" class="on">Bezel</button><button id="pF">Flange</button><button id="pD">Duct</button>
+  <span>part:</span><select id="partSel">
+    <option value="bezel">Bezel — turned (9/9)</option>
+    <option value="flange">Flange — prismatic (14/14)</option>
+    <option value="duct">Duct — lofted (11/11)</option>
+  </select>
   <span style="margin-left:12px">view:</span><button id="vH" class="on">Heatmap</button><button id="vO">Overlay</button><button id="vS">Split</button><button id="vB">Blink</button><button id="vC">Slice</button>
   <button id="eTog" class="on" style="margin-left:12px">Edges</button>
   <a id="dlStep" class="dl" download>⬇ STEP</a>
@@ -96,7 +102,10 @@ const ctr=new OrbitControls(cam,ren.domElement);
 window.dash={cam,ctr};   // debug hook: script precise camera views for screenshots/verification
 const L=new GLTFLoader();
 const DWG={bezel:["/sheet2_bezel_views.png","/sheet3_bezel_detail.png"],
-           flange:["/sheet4_flange_views.png","/sheet5_flange_detail.png"],duct:[]};
+           flange:["/sheet4_flange_views.png","/sheet5_flange_detail.png"],
+           duct:["/sheet6_duct_views.png"]};
+const STEP={bezel:"/outputs_bezel/assembly.step",flange:"/outputs_flange/assembly.step",
+            duct:"/outputs_reb/duct.step"};
 let part="bezel",mode="H",version=null,edgesOn=true,curData=null;
 let gSrc=null,gReb=null;                 // split-pane groups (synced camera, separate viewports)
 let blinkTimer=null,bSrc=null,bReb=null,bShow=true;   // blink comparator
@@ -220,7 +229,7 @@ function stats(d){
   document.querySelectorAll("#dwgs .sheet").forEach(im=>im.onclick=()=>{
     $("lbimg").src=im.src; $("lb").style.display="flex";});
   const dl=document.getElementById("dlStep");                  // download the analytic STEP (B-rep)
-  dl.href=`/outputs_${part}/assembly.step?v=`+version; dl.setAttribute("download",`${part}.step`);
+  dl.href=STEP[part]+"?v="+version; dl.setAttribute("download",`${part}.step`);
 }
 async function featParity(){   // per-feature 1:1 gate (parity_features.py) — only for bezel
   const el=$("featparity"), sum=$("fpsum");
@@ -242,10 +251,8 @@ async function refresh(force){
 function resize(){const w=wrap.clientWidth,h=wrap.clientHeight;ren.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();}
 const wrap=document.getElementById("wrap");addEventListener("resize",resize);
 const $=id=>document.getElementById(id);
-function pick(p){part=p;for(const[id,pp]of[["pB","bezel"],["pF","flange"],["pD","duct"]])$(id).classList.toggle("on",pp===p);refresh(true);}
-$("pB").onclick=()=>pick("bezel");
-$("pF").onclick=()=>pick("flange");
-$("pD").onclick=()=>pick("duct");
+function pick(p){part=p;$("partSel").value=p;refresh(true);}
+$("partSel").onchange=()=>pick($("partSel").value);
 function setMode(m){
   mode=m;
   for(const[id,mm]of[["vH","H"],["vO","O"],["vS","S"],["vB","B"],["vC","C"]])$(id).classList.toggle("on",mm===m);
