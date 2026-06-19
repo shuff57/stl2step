@@ -211,7 +211,9 @@ OUTER = coerce(outers[0].fuse(*outers[1:]))
 INNER = coerce(inners[0].fuse(*inners[1:]))
 print(f"OUTER solids={len(OUTER.solids())} INNER solids={len(INNER.solids())}")
 duct = OUTER.cut(INNER)
-duct = coerce(duct.fuse(*ears)) if ears else duct                  # weld the ear fins on
+for ear in ears:                                                   # iterative fuse (multi-fuse can blow up)
+    res = coerce(duct.fuse(ear)); rs = [s for s in res.solids() if s.volume > 1.0]
+    duct = max(rs, key=lambda s: s.volume) if rs else duct
 real = [s for s in duct.solids() if s.volume > 1.0]
 print(f"duct: solids={len(duct.solids())} real={len(real)} vols={[round(s.volume) for s in real]}")
 if len(real) == 1:

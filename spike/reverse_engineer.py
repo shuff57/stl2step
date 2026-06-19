@@ -625,93 +625,182 @@ def lip_band(m, z, N=120):
     return np.c_[np.interp(u, d, band[:, 0]), np.interp(u, d, band[:, 1])]
 
 
+# ---- MOUTH (discrete-feature) extraction. The open<->closed transition can't be lofted/skinned (the
+# cardinal RE error -> smear); instead extract each mouth section's REAL wall ribbons and build them as
+# discrete prisms fused onto the body annulus. See spike/mouth_feat2.py / RESUME-duct.md UPDATE 15.
+MOUTH_Z = list(np.arange(0.5, 14.01, 1.0))     # open-mouth band up to the near-closed sections
+MOUTH_OVL = 0.6                                 # z-overlap so adjacent prisms interpenetrate -> weld
+MOUTH_ZTOP = 16.0                               # top prism (z14 near-annulus profile) overlaps body @15.7
+
+
+def _ribbons_at(m, z, per_min=40.0):
+    ss = m.section(plane_origin=[0, 0, z], plane_normal=[0, 0, 1]); out = []
+    if ss is None:
+        return out
+    for e in ss.entities:
+        p = ss.vertices[e.points][:, :2]
+        if len(p) < 6:
+            continue
+        per = float(np.hypot(*np.diff(np.vstack([p, p[0]]), axis=0).T).sum())
+        if per >= per_min:
+            out.append(p)
+    return out
+
+
+def _thin_ribbons(m, z):
+    """Open-mouth thin WALL ribbons only (area/perimeter small); excludes fat body-annulus loops (z>=15)."""
+    out = []
+    for loop in _ribbons_at(m, z):
+        per = float(np.hypot(*np.diff(np.vstack([loop, loop[0]]), axis=0).T).sum())
+        a = trimesh.path.polygons.Polygon(loop).area if len(loop) > 3 else 0.0
+        if a < 8.0 * per:
+            out.append(loop)
+    return out
+
+
+def _split_caps(loop, N=160):
+    """Split a thin ribbon at its 2 farthest points (real wall-end caps) -> OUTER + INNER face polylines;
+    OUTER = larger chord-closed area (so outer-D contains inner-D -> the cut is a wall, never a hole)."""
+    P = loop
+    D = np.sum((P[:, None, :] - P[None, :, :]) ** 2, axis=-1)
+    i, j = np.unravel_index(np.argmax(D), D.shape); a, b = sorted((int(i), int(j)))
+    s1 = P[a:b + 1]; s2 = np.vstack([P[b:], P[:a + 1]])
+    def rs(p):
+        d = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+        u = np.linspace(0, d[-1], N)
+        return np.c_[np.interp(u, d, p[:, 0]), np.interp(u, d, p[:, 1])]
+    s1, s2 = rs(s1), rs(s2)
+    area = lambda p: trimesh.path.polygons.Polygon(np.vstack([p, p[0]])).area
+    return (s1, s2) if area(s1) >= area(s2) else (s2, s1)
+
+
+def _resamp_closed(p, N=200):
+    p = np.vstack([p, p[0]]) if not np.allclose(p[0], p[-1]) else p
+    d = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+    u = np.linspace(0, d[-1], N, endpoint=False)
+    return np.c_[np.interp(u, d, p[:, 0]), np.interp(u, d, p[:, 1])]
+
+
 def extract_lofted(m):
-    from shapely.geometry import Polygon
     m.apply_translation([-(m.bounds[:, 0].mean()), -(m.bounds[:, 1].mean()), -m.bounds[0, 2]])
-    H = float(m.bounds[1, 2] - m.bounds[0, 2])
-    bb = m.bounds
+    H = float(m.bounds[1, 2] - m.bounds[0, 2]); bb = m.bounds
+    # BODY: real double-wall annulus arc-sections (clean only at z>=15)
     levels, osec, isec = [], [], []
-    # MOUTH band first (filled plug outer + 2mm-inward inner) -> flared ears + correct bbox
     o0, i0 = duct_loops_at(m, 0.5 * H)
     wall = float(np.median([np.hypot(*(o0[k] - i0[k])) for k in range(len(o0))])) if o0 is not None else 2.0
-    for z in MOUTH_LEVELS:
-        env = mouth_plug(m, z)
-        inner = np.array(Polygon(env).buffer(-wall).exterior.coords)
-        di = np.r_[0, np.cumsum(np.hypot(*np.diff(inner, axis=0).T))]
-        ui = np.linspace(0, di[-1], 240, endpoint=False)
-        inner = _anchor(np.c_[np.interp(ui, di, inner[:, 0]), np.interp(ui, di, inner[:, 1])])
-        levels.append(round(z, 2)); osec.append(uniform_arcs(env)); isec.append(uniform_arcs(inner))
-    # BODY band (real double-wall saddle)
     for f in DUCT_LEVELS_FRAC:
         z = f * H; o, i = duct_loops_at(m, z)
         if o is not None:
             levels.append(round(z, 2)); osec.append(uniform_arcs(o)); isec.append(uniform_arcs(i))
-    # top circle port radius (radius is translation-invariant so to_2D is harmless here)
+    # MOUTH: discrete prisms. straddling loops (trough/bigU/base) -> outer-D/inner-D; ears -> thin fin.
+    zthin = [z for z in MOUTH_Z if _thin_ribbons(m, z)]
+    strad, ears = [], []                                       # (z, dz, outer, inner) ; (z, dz, ribbon)
+    for k, z in enumerate(MOUTH_Z):
+        L = _thin_ribbons(m, z)
+        if not L:
+            continue
+        nxt = next((zz for zz in MOUTH_Z[k + 1:] if _thin_ribbons(m, zz)), None)
+        dz = (MOUTH_ZTOP - z) if (nxt is None or z >= zthin[-2]) else (nxt - z + MOUTH_OVL)
+        for loop in L:
+            if loop[:, 0].min() < -20 and loop[:, 0].max() > 20:
+                o, i = _split_caps(loop)
+                strad.append((round(z, 3), round(dz, 3), o, i))
+            else:
+                ears.append((round(z, 3), round(dz + 1.5, 3), _resamp_closed(loop)))
     topsec = m.section(plane_origin=[0, 0, 0.95 * H], plane_normal=[0, 0, 1]); Pp, _ = topsec.to_2D()
     od = max(Pp.discrete, key=lambda d: trimesh.path.polygons.Polygon(d).area if len(d) > 3 else 0)
     cx, cy, port_R = fit_circle(od)
-    lip = lip_band(m, 0.5 * (LIP_Z0 + LIP_Z1))
-    return dict(H=H, base_z=DUCT_BASE_FRAC * H, levels=levels, osec=osec, isec=isec,
+    return dict(H=H, base_z=DUCT_BASE_FRAC * H, levels=levels, osec=osec, isec=isec, strad=strad, ears=ears,
                 port_R=port_R, port_cx=cx, port_cy=cy, wall=wall,
-                lip=[(float(x), float(y)) for x, y in lip], lip_z0=LIP_Z0, lip_z1=LIP_Z1,
                 bbox_x=float(bb[1, 0] - bb[0, 0]), bbox_y=float(bb[1, 1] - bb[0, 1]))
 
 
 def emit_lofted_script(P, out_path):
-    """Emit a parametric build123d duct: loft outer arc/line sections + loft inner + subtract = a hollow
-    duct. Section arc data is baked in (auto-generated); the BUILD re-derives nothing from the mesh."""
+    """Emit a SELF-CONTAINED parametric build123d duct (discrete-feature mouth, spike/mouth_feat2.py method).
+    BODY = ruled loft of analytic arc/line annulus sections. MOUTH = discrete prisms fused onto the body:
+    straddling walls (trough/bigU/base) as fat outer-D minus inner-D, the 2 ear lugs as thin fins. All
+    geometry is baked (the BUILD re-derives nothing from the mesh). No skin spans the open<->closed change."""
     def fmt_sec(secs):
         return "[\n" + ",\n".join("    [" + ", ".join(
             f"({a:.3f},{b:.3f},{c:.3f},{d:.3f},{r:.3f},{int(l)})" for a, b, c, d, r, l in s) + "]"
             for s in secs) + "\n]"
+    def fmt_poly(p):
+        return "[" + ",".join(f"({x:.3f},{y:.3f})" for x, y in p) + "]"
+    strad = "[\n" + ",\n".join(f"    ({z:.3f},{dz:.3f},{fmt_poly(o)},{fmt_poly(i)})" for z, dz, o, i in P["strad"]) + "\n]"
+    ears = "[\n" + ",\n".join(f"    ({z:.3f},{dz:.3f},{fmt_poly(r)})" for z, dz, r in P["ears"]) + "\n]"
     src = f'''"""AUTO-GENERATED by reverse_engineer.py (LOFTED path) — parametric build123d transition duct.
-Outer & inner walls are each a RULED loft through analytic arc/line sections (no spline skin); subtract ->
-hollow 2mm duct. The loft spans the full part: BODY (real double-wall saddle, 1:1) + MOUTH (filled-plug
-flare giving the ears/bbox). The mouth's open top is then CUT back out with an analytic box. RULED (linear)
-loft is required: smooth BSpline self-intersects through the saddle->circle transition AND overshoots the
-flange spikes. Residual (documented): the open-top cut edge is a straight box vs the curved dip, and the
-clip notches + sealing lip are not yet modeled."""
-from build123d import (BuildSketch, BuildLine, Plane, RadiusArc, Line, Polyline, make_face, loft, Box,
-                       Pos, extrude, export_stl, export_step)
-import os
+BODY = ruled loft of analytic arc/line annulus sections (no spline skin), kept as separate fat OUTER + INNER
+solids. MOUTH = discrete prisms (the open<->closed transition can't be lofted -> smear): straddling walls as
+fat outer-D minus inner-D, 2 ear lugs as thin fins, all fused; one OUTER.cut(INNER) + ShapeFix -> a watertight
+2mm duct with crisp bayonet ears. See spike/RESUME-duct.md UPDATE 15."""
+import os, numpy as np
+from build123d import (BuildSketch, BuildLine, Plane, RadiusArc, Line, Polyline, make_face, loft, extrude,
+                       Compound, Solid, export_stl, export_step)
+from shapely.geometry import Polygon as SPoly
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs_reb"); os.makedirs(OUT, exist_ok=True)
 
 LEVELS = {[round(z, 2) for z in P["levels"]]}
 OSEC = {fmt_sec(P["osec"])}
 ISEC = {fmt_sec(P["isec"])}
-LIP = {[(round(x, 3), round(y, 3)) for x, y in P["lip"]]}
-LIP_Z0, LIP_Z1 = {P["lip_z0"]:.2f}, {P["lip_z1"]:.2f}
+STRAD = {strad}
+EARS = {ears}
 
 def _solid(d):
     s = d.solids() if hasattr(d, "solids") else []
     return max(s, key=lambda x: x.volume) if len(s) else d
 
-def section(zc, arcs):
+def _coerce(x):
+    return Compound(children=list(x)) if x.__class__.__name__ == "ShapeList" else x
+
+def arcsec(zc, arcs):
     with BuildSketch(Plane.XY.offset(zc)) as sk:
         with BuildLine():
             for sx, sy, ex, ey, r, is_line in arcs:
-                if is_line:
-                    Line((sx, sy), (ex, ey))
+                if is_line: Line((sx, sy), (ex, ey))
                 else:
-                    try:
-                        RadiusArc((sx, sy), (ex, ey), r)
-                    except ValueError:
-                        Line((sx, sy), (ex, ey))          # arc radius too small -> chord
+                    try: RadiusArc((sx, sy), (ex, ey), r)
+                    except ValueError: Line((sx, sy), (ex, ey))
         make_face()
     return sk.sketch
 
-def wall_loft(secs):
-    return loft([section(z, a) for z, a in zip(LEVELS, secs)], ruled=True)
+def clean_face(zc, pts):                                   # shapely buffer(0) repairs chord-closed self-touch
+    g = SPoly([(float(x), float(y)) for x, y in pts]).buffer(0)
+    if g.geom_type == "MultiPolygon": g = max(g.geoms, key=lambda x: x.area)
+    ring = list(g.exterior.coords)
+    with BuildSketch(Plane.XY.offset(zc)) as sk:
+        with BuildLine(): Polyline(*[(float(x), float(y)) for x, y in ring], close=True)
+        make_face()
+    return sk.sketch
 
-duct = wall_loft(OSEC) - wall_loft(ISEC)
-# open-top cut: remove the filled cap across the mouth opening (spare flanges |x|>78 + floor y<45)
-duct = _solid(duct - (Pos(0, 122.5, 6.75) * Box(156, 155, 13.5)))
-# sealing lip: a thin inner ring at the trough floor, extruded over its z-band and fused
-with BuildSketch(Plane.XY.offset(LIP_Z0)) as _lk:
-    with BuildLine():
-        Polyline(*LIP, close=True)
-    make_face()
-duct = _solid(duct + extrude(_lk.sketch, amount=LIP_Z1 - LIP_Z0))
+body_outer = _solid(loft([arcsec(z, a) for z, a in zip(LEVELS, OSEC)], ruled=True))
+body_inner = _solid(loft([arcsec(z, a) for z, a in zip(LEVELS, ISEC)], ruled=True))
+outers, inners, ears = [body_outer], [body_inner], []
+for z, dz, o, i in STRAD:
+    outers.append(_solid(extrude(clean_face(z, o), amount=dz)))
+    inners.append(_solid(extrude(clean_face(z, i), amount=dz)))
+for z, dz, r in EARS:
+    ears.append(_solid(extrude(clean_face(z, r), amount=dz)))
+OUTER = _coerce(outers[0].fuse(*outers[1:])); INNER = _coerce(inners[0].fuse(*inners[1:]))
+duct = OUTER.cut(INNER)
+for ear in ears:                                          # iterative fuse (multi-fuse can blow up); keep big solid
+    res = _coerce(duct.fuse(ear)); rs = [s for s in res.solids() if s.volume > 1.0]
+    duct = max(rs, key=lambda s: s.volume) if rs else duct
+real = [s for s in duct.solids() if s.volume > 1.0]
+if len(real) == 1: duct = real[0]
+from OCP.ShapeFix import ShapeFix_Shape, ShapeFix_Solid
+from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Sewing
+from OCP.TopoDS import TopoDS
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopAbs import TopAbs_SHELL
+w = duct.wrapped
+u = ShapeUpgrade_UnifySameDomain(w, True, True, True); u.Build(); w = u.Shape()
+sew = BRepBuilderAPI_Sewing(0.05, True, True, True, False); sew.Add(w); sew.Perform(); w = sew.SewedShape()
+sf = ShapeFix_Shape(w); sf.SetPrecision(0.05); sf.SetMaxTolerance(0.2); sf.Perform(); w = sf.Shape()
+try:
+    ex = TopExp_Explorer(w, TopAbs_SHELL); duct = Solid(ShapeFix_Solid().SolidFromShell(TopoDS.Shell_s(ex.Current())))
+except Exception:
+    duct = Solid(w)
 print(f"[reb] valid={{duct.is_valid}} vol={{duct.volume:.0f}} faces={{len(duct.faces())}} solids={{len(duct.solids())}}")
 export_step(duct, os.path.join(OUT, "reb.step")); export_stl(duct, os.path.join(OUT, "reb.stl"))
 '''

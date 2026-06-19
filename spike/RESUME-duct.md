@@ -1,4 +1,25 @@
-# Handoff — lofted DUCT: BODY 1:1 + MOUTH SOLVED 1:1 (spike/mouth_feat2.py); transition cracked
+# Handoff — lofted DUCT: BODY 1:1 + MOUTH SOLVED 1:1, FOLDED INTO reverse_engineer.py (11/11)
+
+## ★★★ UPDATE 16 (2026-06-19) — folded into reverse_engineer.py; `reverse_engineer.py source_intake.stl` -> 11/11
+The discrete-feature mouth (UPDATE 15) is now the lofted path's emit. `extract_lofted` extracts BODY arc
+annulus sections (z>=15) + MOUTH discrete data: straddling walls (trough/bigU/base) as split_caps outer/inner
+polylines + the 2 ear ribbons; `emit_lofted_script` emits a SELF-CONTAINED build (body O/I loft, fat
+outer-D minus inner-D prisms, ear fins, ShapeFix) with all geometry baked. Run: `PYTHONUTF8=1 python -u
+spike/reverse_engineer.py spike/source_intake.stl` -> classify lofted -> emit reconstructed_duct.py -> build
+(valid solid vol 172307) -> **gate 11/11** (Bbox X delta -0.000, Bbox Y -0.019, wall/port/all body widths OK).
+flange 14/14 untouched (re-confirmed). bezel turned-path extraction intact (classify->turned, pitch 11.746,
+4 tabs, crest 71.41); its gate crashes on a PRE-EXISTING parity_features.py module-level read of
+outputs_bezel/assembly.stl (a khana artifact) — NOT from this change. GOTCHA (documented): all parts write
+the SAME outputs_reb/reb.stl, so run the duct LAST before using reb.stl (a flange/bezel run clobbers it).
+KEY FIX vs the spike: the ear `fuse(*ears)` MULTI-fuse can blow the body to a tiny solid (OCCT multi-boolean
+fragility) -> fuse ears ITERATIVELY keeping the largest real solid (applied in both emit + mouth_feat2.py).
+SEAM (UPDATE 15 residual) improved 83->5 open STL edges by capturing mouth prisms to z14 (near-annulus
+profile, ZTOP 16) so they meet the body annulus with a matching profile; BREP/STEP is a valid closed solid;
+worst points are sharp feature-edge corners (p99 ~2mm, >3mm only 0.14-0.22% of surface), not the seam.
+
+---
+
+# (prior) Handoff — lofted DUCT: BODY 1:1 + MOUTH SOLVED 1:1 (spike/mouth_feat2.py); transition cracked
 
 ## ★★★ UPDATE 15 (2026-06-19) — MOUTH SOLVED 1:1. The open<->closed transition is CRACKED. spike/mouth_feat2.py
 The cardinal fix: **don't loft/skin across the open<->closed topology change — model the mouth as DISCRETE
