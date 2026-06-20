@@ -37,6 +37,11 @@ A global RMS or a one-direction distance LIES (it passed while parts looked wron
 - **Both directions**: src→reb (catches MISSING surface) AND reb→src (catches PHANTOM/extra surface).
 - **Per z-band** (e.g. every 3–7 mm): a whole-part number hides a localized 9 mm miss in a 0.3 mm sea.
 - **cov@1mm and p99 per band**; the "1:1 gate" we target is **p99 < 1 mm** over the whole part both ways.
+- **Coverage must be AREA-sampled, not vertex-sampled.** Measure distance from points sampled UNIFORMLY by
+  area (`sample_surface`), not from the source mesh VERTICES. A scan mesh is densely tessellated at sharp
+  feature edges (a bayonet catch, a horn tip), so vertex-coverage over-weights those tiny-area features and
+  reads ~1% low — it said 98.9% while the true area-coverage was 99.7%. Vertex distance is fine for COLORING
+  a heatmap (per-vertex), but the pass/fail number must be area-sampled both directions.
 - **RAW 3D section xy** (`sec.vertices[e.points][:,:2]`), NEVER `trimesh Path.to_2D()` — to_2D reprojects
   each section into a per-section best-fit-plane frame whose origin shifts with shape, silently translating
   every section and flattening any centerline lean. This faked a 24 mm "saddle gap" that never existed.
