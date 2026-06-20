@@ -13,9 +13,13 @@ outputs_bezel/assembly.stl (a khana artifact) — NOT from this change. GOTCHA (
 the SAME outputs_reb/reb.stl, so run the duct LAST before using reb.stl (a flange/bezel run clobbers it).
 KEY FIX vs the spike: the ear `fuse(*ears)` MULTI-fuse can blow the body to a tiny solid (OCCT multi-boolean
 fragility) -> fuse ears ITERATIVELY keeping the largest real solid (applied in both emit + mouth_feat2.py).
-SEAM (UPDATE 15 residual) improved 83->5 open STL edges by capturing mouth prisms to z14 (near-annulus
-profile, ZTOP 16) so they meet the body annulus with a matching profile; BREP/STEP is a valid closed solid;
-worst points are sharp feature-edge corners (p99 ~2mm, >3mm only 0.14-0.22% of surface), not the seam.
+SEAM now WATERTIGHT (UPDATE 17): the mesh is a single watertight manifold (boundary_edges=0, nonmanifold=0)
+after (a) adding a z=15 body-loft level (lowest clean annulus) so the body extends deeper and (b) ZTOP=17 so
+the mouth prisms bury deep into the body -> the seam fully welds (was 83->5->0 open edges). Worst points are
+just sharp feature-edge corners (bayonet step @z2, ear tip @z9; p99 ~2mm, >3mm only 0.14-0.22% of surface).
+Also fixed (UPDATE 17): parity_features.py crashed on `import` (module-level read of outputs_bezel/assembly.stl)
+-> wrapped in gate(src,reb)+__main__ guard; main_turned now prints the bezel 9/9 gate. bezel 9/9, flange 14/14,
+duct 11/11 all confirmed end-to-end.
 
 ---
 

@@ -630,7 +630,7 @@ def lip_band(m, z, N=120):
 # discrete prisms fused onto the body annulus. See spike/mouth_feat2.py / RESUME-duct.md UPDATE 15.
 MOUTH_Z = list(np.arange(0.5, 14.01, 1.0))     # open-mouth band up to the near-closed sections
 MOUTH_OVL = 0.6                                 # z-overlap so adjacent prisms interpenetrate -> weld
-MOUTH_ZTOP = 16.0                               # top prism (z14 near-annulus profile) overlaps body @15.7
+MOUTH_ZTOP = 17.0                               # top prism overlaps body (now down to z15)
 
 
 def _ribbons_at(m, z, per_min=40.0):
@@ -688,8 +688,9 @@ def extract_lofted(m):
     levels, osec, isec = [], [], []
     o0, i0 = duct_loops_at(m, 0.5 * H)
     wall = float(np.median([np.hypot(*(o0[k] - i0[k])) for k in range(len(o0))])) if o0 is not None else 2.0
-    for f in DUCT_LEVELS_FRAC:
-        z = f * H; o, i = duct_loops_at(m, z)
+    body_z = [15.0] + [round(f * H, 2) for f in DUCT_LEVELS_FRAC]   # z15 = lowest clean annulus -> deeper
+    for z in body_z:                                                # seam overlap with the mouth prisms (->z16)
+        o, i = duct_loops_at(m, z)
         if o is not None:
             levels.append(round(z, 2)); osec.append(uniform_arcs(o)); isec.append(uniform_arcs(i))
     # MOUTH: discrete prisms. straddling loops (trough/bigU/base) -> outer-D/inner-D; ears -> thin fin.
@@ -893,6 +894,12 @@ def main_turned(path):
         assert tabs["count"] == 4, f"tab count {tabs['count']}"
         assert 74.0 < tabs["peak_r"] < 75.5, f"tab peak {tabs['peak_r']}"
         print("SELF-CHECK OK: H, pitch, tab-count(4), tab-peak all within the bezel design envelope")
+
+    # ---- per-feature gate (source vs the just-built reb.stl) ----
+    import parity_features
+    print("\nAUTO-EMITTED TURNED gate (source vs reverse-engineered reb.stl):")
+    _, npass = parity_features.gate(path, reb_stl)
+    print(f"AUTO-EMITTED TURNED: {npass}/{len(parity_features.ROWS)} features within tolerance")
 
 
 if __name__ == "__main__":

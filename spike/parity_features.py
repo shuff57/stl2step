@@ -80,24 +80,33 @@ def feats(m):
     }
 
 
-src = feats(load_centered(os.path.join(HERE, "source_bezel.stl")))
-reb = feats(load_centered(os.path.join(HERE, "outputs_bezel", "assembly.stl")))
 # (label, key, tolerance, units)
 ROWS = [("Rim flare slope", "rim_slope", 0.02, "/mm"), ("Rim flat radius", "rim_flat_r", 0.2, "mm"),
         ("Wall root radius", "wall_root_r", 0.3, "mm"), ("Thread crest radius", "crest_r", 0.3, "mm"),
         ("Thread pitch", "pitch", 0.3, "mm"), ("Lug count", "lug_count", 0.5, ""),
         ("Lug peak radius", "lug_peak_r", 0.3, "mm"), ("Overall height", "height", 0.3, "mm"),
         ("Outer diameter", "od", 0.4, "mm")]
-table = []
-print(f"{'FEATURE':22} {'SOURCE':>9} {'REBUILD':>9} {'Δ':>8}  TOL   PASS")
-npass = 0
-for label, k, tol, u in ROWS:
-    sv, rv = src[k], reb[k]; d = rv - sv; ok = abs(d) <= tol
-    npass += int(ok)
-    print(f"{label:22} {sv:9.3f} {rv:9.3f} {d:+8.3f}  {tol:<4} {'OK' if ok else 'XX'}")
-    table.append({"feature": label, "src": round(float(sv), 3), "reb": round(float(rv), 3),
-                  "delta": round(float(d), 3), "tol": tol, "unit": u, "pass": bool(ok)})
-print(f"\n{npass}/{len(ROWS)} features within tolerance")
-json.dump({"rows": table, "n_pass": int(npass), "n_total": len(ROWS)},
-          open(os.path.join(HERE, "dash", "parity.json"), "w"), indent=2)
-print("wrote dash/parity.json")
+
+
+def gate(src_path=None, reb_path=None, write_json=True):
+    """Per-feature parity src vs reb. Wrapped in a function (NOT module-level) so `import parity_features`
+    for load_centered/feats never triggers a read of a maybe-absent rebuild STL."""
+    src = feats(load_centered(src_path or os.path.join(HERE, "source_bezel.stl")))
+    reb = feats(load_centered(reb_path or os.path.join(HERE, "outputs_bezel", "assembly.stl")))
+    table = []; npass = 0
+    print(f"{'FEATURE':22} {'SOURCE':>9} {'REBUILD':>9} {'delta':>8}  TOL   PASS")
+    for label, k, tol, u in ROWS:
+        sv, rv = src[k], reb[k]; d = rv - sv; ok = abs(d) <= tol; npass += int(ok)
+        print(f"{label:22} {sv:9.3f} {rv:9.3f} {d:+8.3f}  {tol:<4} {'OK' if ok else 'XX'}")
+        table.append({"feature": label, "src": round(float(sv), 3), "reb": round(float(rv), 3),
+                      "delta": round(float(d), 3), "tol": tol, "unit": u, "pass": bool(ok)})
+    print(f"\n{npass}/{len(ROWS)} features within tolerance")
+    if write_json:
+        json.dump({"rows": table, "n_pass": int(npass), "n_total": len(ROWS)},
+                  open(os.path.join(HERE, "dash", "parity.json"), "w"), indent=2)
+        print("wrote dash/parity.json")
+    return table, npass
+
+
+if __name__ == "__main__":
+    gate()
