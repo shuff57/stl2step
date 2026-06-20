@@ -658,12 +658,27 @@ def _thin_ribbons(m, z):
     return out
 
 
+def _wall_caps(P, k=4, sep=0.12):
+    """The 2 wall-end caps of a thin ribbon = the 2 sharpest U-turns (curvature), where the trace reverses
+    from the outer face to the inner face. Robust + feature-independent: farthest-pair fails (on the merged
+    base loop the eartip->floor distance > eartip->eartip, and on big-U the caps are at the bottom, not the
+    extremes) -> it collapsed an ear / mis-split big-U. Curvature finds the real wall ends every time."""
+    n = len(P)
+    v1 = P - np.roll(P, k, axis=0); v2 = np.roll(P, -k, axis=0) - P
+    cs = (v1 * v2).sum(1) / (np.linalg.norm(v1, axis=1) * np.linalg.norm(v2, axis=1) + 1e-9)
+    caps = []
+    for idx in np.argsort(cs):                              # most-reversed (cos -> -1) first
+        if all(min(abs(idx - c), n - abs(idx - c)) > n * sep for c in caps):
+            caps.append(int(idx))
+        if len(caps) == 2:
+            break
+    return sorted(caps)
+
+
 def _split_caps(loop, N=160):
-    """Split a thin ribbon at its 2 farthest points (real wall-end caps) -> OUTER + INNER face polylines;
-    OUTER = larger chord-closed area (so outer-D contains inner-D -> the cut is a wall, never a hole)."""
-    P = loop
-    D = np.sum((P[:, None, :] - P[None, :, :]) ** 2, axis=-1)
-    i, j = np.unravel_index(np.argmax(D), D.shape); a, b = sorted((int(i), int(j)))
+    """Split a thin ribbon at its 2 wall-end caps -> OUTER + INNER face polylines; OUTER = larger
+    chord-closed area (so outer-D contains inner-D -> the cut is a wall, never a hole)."""
+    P = loop; a, b = _wall_caps(P)
     s1 = P[a:b + 1]; s2 = np.vstack([P[b:], P[:a + 1]])
     def rs(p):
         d = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
