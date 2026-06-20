@@ -1,4 +1,22 @@
-# Handoff — lofted DUCT: BODY 1:1 + MOUTH SOLVED 1:1, FOLDED INTO reverse_engineer.py (11/11)
+# Handoff — lofted DUCT: 1:1 GATE PASS (p99<1mm), watertight, 11/11; methodology documented
+
+## ★★★ UPDATE 18 (2026-06-20) — DUCT passes the 1:1 surface gate (p99<1mm); general playbook written
+Whole part both directions: cov@1mm 99.66%, cov@0.5mm 96.9%, p99 0.79mm, max 3.40mm, watertight, 11/11.
+Dash "1:1 gate" (p99<1mm) flipped FAIL->PASS. Three fixes this round (all in reverse_engineer.py):
+1. CURVATURE wall-caps (`_wall_caps`) replace farthest-pair in `_split_caps`: the merged base loop split
+   at eartip->floor (collapsed an ear) and big-U at the extremes (mis-split) -> z0-3 was 78% cov@2mm/9mm;
+   now 100%/0.95mm. The single biggest lower-band fix. (User's "<33mm needs rebuild" was THIS.)
+2. DUCT_LEVELS_FRAC 8->17 levels (dense through the saddle morph z14-63) + body uniform_arcs K 32->48
+   (resolve the horn-tip corners @+-80,80): saddle shoulders ~4mm -> <1mm.
+3. MOUTH_ZTOP 17->18.5: bury the top mouth-prism caps inside the (now K48) body annulus -> watertight.
+Remaining residual is sharp feature-edge corners only (bayonet/horns, ~2-3mm, ~1% of surface) + the
+unmodelled cosmetic top rim sub-mm. PLAYBOOK: spike/REBUILD-METHODOLOGY.md (the general "rebuild any part
+to ~100%" doc: measure both-dir/per-band/raw-3D, segment-not-skin, topology-transition recipe, boolean
+robustness, loft density + K, iterate-to-100% loop). flange 14/14, bezel 9/9 untouched.
+
+---
+
+# (prior) Handoff — lofted DUCT: BODY 1:1 + MOUTH SOLVED 1:1, FOLDED INTO reverse_engineer.py (11/11)
 
 ## ★★★ UPDATE 16 (2026-06-19) — folded into reverse_engineer.py; `reverse_engineer.py source_intake.stl` -> 11/11
 The discrete-feature mouth (UPDATE 15) is now the lofted path's emit. `extract_lofted` extracts BODY arc
