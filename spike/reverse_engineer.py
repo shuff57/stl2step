@@ -588,7 +588,11 @@ def uniform_arcs(loop, K=32, arc_tol=0.7):
 # loft section levels: the clean double-wall body band (z>=~14). Below that is the open MOUTH (saddle
 # flare + 2 clip-ears + sealing lip) — NOT a closed double-wall (duct_loops_at returns only fragments),
 # so it gets the filled-PLUG treatment + an open-top cut (see MOUTH_LEVELS / mouth_plug below).
-DUCT_LEVELS_FRAC = [0.10, 0.19, 0.32, 0.48, 0.64, 0.80, 0.92, 0.99]
+# Dense in the fast-morphing saddle (z14-63 ~ frac 0.10-0.40), where a ruled loft between sparse levels
+# under-resolved the morph (was ~4mm @ the shoulders). The body loft is the clean annulus alone now, so it
+# takes many levels without the historical full-loft blow-up. Top extended to 0.998 for the port rim.
+DUCT_LEVELS_FRAC = [0.10, 0.135, 0.17, 0.21, 0.26, 0.32, 0.40, 0.48, 0.56, 0.64,
+                    0.72, 0.80, 0.86, 0.92, 0.96, 0.99, 0.998]
 DUCT_BASE_FRAC = 0.0
 MOUTH_LEVELS = [0.0, 3.5, 7.0, 10.5]                           # the open mouth band (filled-plug loft)
 
@@ -630,7 +634,7 @@ def lip_band(m, z, N=120):
 # discrete prisms fused onto the body annulus. See spike/mouth_feat2.py / RESUME-duct.md UPDATE 15.
 MOUTH_Z = list(np.arange(0.5, 14.01, 1.0))     # open-mouth band up to the near-closed sections
 MOUTH_OVL = 0.6                                 # z-overlap so adjacent prisms interpenetrate -> weld
-MOUTH_ZTOP = 17.0                               # top prism overlaps body (now down to z15)
+MOUTH_ZTOP = 18.5                               # bury top prism caps in body (K48 annulus)
 
 
 def _ribbons_at(m, z, per_min=40.0):
@@ -706,8 +710,8 @@ def extract_lofted(m):
     body_z = [15.0] + [round(f * H, 2) for f in DUCT_LEVELS_FRAC]   # z15 = lowest clean annulus -> deeper
     for z in body_z:                                                # seam overlap with the mouth prisms (->z16)
         o, i = duct_loops_at(m, z)
-        if o is not None:
-            levels.append(round(z, 2)); osec.append(uniform_arcs(o)); isec.append(uniform_arcs(i))
+        if o is not None:                                          # K=48: resolve the saddle horn tips (the
+            levels.append(round(z, 2)); osec.append(uniform_arcs(o, K=48)); isec.append(uniform_arcs(i, K=48))  # tight (+-80,80) corners K=32 chorded ~4mm)
     # MOUTH: discrete prisms. straddling loops (trough/bigU/base) -> outer-D/inner-D; ears -> thin fin.
     zthin = [z for z in MOUTH_Z if _thin_ribbons(m, z)]
     strad, ears = [], []                                       # (z, dz, outer, inner) ; (z, dz, ribbon)
