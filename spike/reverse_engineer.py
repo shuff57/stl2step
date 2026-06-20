@@ -634,7 +634,8 @@ def lip_band(m, z, N=120):
 # discrete prisms fused onto the body annulus. See spike/mouth_feat2.py / RESUME-duct.md UPDATE 15.
 MOUTH_Z = list(np.arange(0.5, 14.01, 1.0))     # open-mouth band up to the near-closed sections
 MOUTH_OVL = 0.6                                 # z-overlap so adjacent prisms interpenetrate -> weld
-MOUTH_ZTOP = 18.5                               # bury top prism caps in body (K48 annulus)
+MOUTH_ZTOP = 17.0                               # bury mouth feature tops in the body annulus (z15+) -> weld seam
+MOUTH_BASE_ZTOP = 5.0                           # the base merged ring only bridges up to the trough/ears
 
 
 def _ribbons_at(m, z, per_min=40.0):
@@ -679,25 +680,41 @@ def _wall_caps(P, k=4, sep=0.12):
     return sorted(caps)
 
 
-def _split_caps(loop, N=160):
-    """Split a thin ribbon at its 2 wall-end caps -> OUTER + INNER face polylines; OUTER = larger
-    chord-closed area (so outer-D contains inner-D -> the cut is a wall, never a hole)."""
-    P = loop; a, b = _wall_caps(P)
-    s1 = P[a:b + 1]; s2 = np.vstack([P[b:], P[:a + 1]])
+def _resamp_closed(p, N=200):
+    p = np.vstack([p, p[0]]) if not np.allclose(p[0], p[-1]) else p
+    d = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+    u = np.linspace(0, d[-1], N, endpoint=False)
+    return np.c_[np.interp(u, d, p[:, 0]), np.interp(u, d, p[:, 1])]
+
+
+# ---- smooth-mouth extraction: split each straddling wall into its OUTER + INNER face arcs (OPEN, tip-anchored)
+# so the emitted build can LOFT them in z (no prism-stack shelves). See spike/mouth_smooth.py / RESUME UPDATE 19.
+def _order_arc(arc):
+    """open face arc -> start at the RIGHT tip (max-x end) so the chord that closes the fat loop lands on the
+    SAME 2 vertices every level -> consistent loft correspondence, no twist."""
+    return arc[::-1] if arc[0, 0] < arc[-1, 0] else arc
+
+
+def _split_open(loop, a, b, N=200):
+    """split a thin wall ribbon at caps (a,b) into OUTER + INNER face arcs (OPEN, resampled, tip-ordered).
+    outer = larger chord-closed area (outer-D contains inner-D -> the cut is a wall, never a hole)."""
+    a, b = sorted((int(a), int(b)))
+    s1 = loop[a:b + 1]; s2 = np.vstack([loop[b:], loop[:a + 1]])
     def rs(p):
         d = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
         u = np.linspace(0, d[-1], N)
         return np.c_[np.interp(u, d, p[:, 0]), np.interp(u, d, p[:, 1])]
     s1, s2 = rs(s1), rs(s2)
     area = lambda p: trimesh.path.polygons.Polygon(np.vstack([p, p[0]])).area
-    return (s1, s2) if area(s1) >= area(s2) else (s2, s1)
+    o, i = (s1, s2) if area(s1) >= area(s2) else (s2, s1)
+    return _order_arc(o), _order_arc(i)
 
 
-def _resamp_closed(p, N=200):
-    p = np.vstack([p, p[0]]) if not np.allclose(p[0], p[-1]) else p
-    d = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
-    u = np.linspace(0, d[-1], N, endpoint=False)
-    return np.c_[np.interp(u, d, p[:, 0]), np.interp(u, d, p[:, 1])]
+def _tips(loop, sign):
+    """the 2 free wall tips = extreme-y per x-side. sign=+1 max-y (TROUGH opens up), -1 min-y (BIG-U opens down)."""
+    rx = np.where(loop[:, 0] > 0)[0]; lx = np.where(loop[:, 0] < 0)[0]
+    f = np.argmax if sign > 0 else np.argmin
+    return rx[f(loop[rx, 1])], lx[f(loop[lx, 1])]
 
 
 def extract_lofted(m):
@@ -712,9 +729,11 @@ def extract_lofted(m):
         o, i = duct_loops_at(m, z)
         if o is not None:                                          # K=48: resolve the saddle horn tips (the
             levels.append(round(z, 2)); osec.append(uniform_arcs(o, K=48)); isec.append(uniform_arcs(i, K=48))  # tight (+-80,80) corners K=32 chorded ~4mm)
-    # MOUTH: discrete prisms. straddling loops (trough/bigU/base) -> outer-D/inner-D; ears -> thin fin.
+    # MOUTH: classify straddling walls by feature (base/trough/bigU) -> the emit LOFTS base/trough smoothly
+    # (no shelves) and prism-stacks bigU (its saddle/horns won't loft); ears -> thin fins fused on.
     zthin = [z for z in MOUTH_Z if _thin_ribbons(m, z)]
-    strad, ears = [], []                                       # (z, dz, outer, inner) ; (z, dz, ribbon)
+    feats = {"base": [], "trough": [], "bigU": []}             # each: (z, outer_arc, inner_arc)
+    ears = []                                                  # (z, amount, ribbon)
     for k, z in enumerate(MOUTH_Z):
         L = _thin_ribbons(m, z)
         if not L:
@@ -723,46 +742,59 @@ def extract_lofted(m):
         dz = (MOUTH_ZTOP - z) if (nxt is None or z >= zthin[-2]) else (nxt - z + MOUTH_OVL)
         for loop in L:
             if loop[:, 0].min() < -20 and loop[:, 0].max() > 20:
-                o, i = _split_caps(loop)
-                strad.append((round(z, 3), round(dz, 3), o, i))
-            else:
-                ears.append((round(z, 3), round(dz + 1.5, 3), _resamp_closed(loop)))
+                cy_, ymin, ymax = loop[:, 1].mean(), loop[:, 1].min(), loop[:, 1].max()
+                if ymin < -50 and ymax > 50:   key, (a, b) = "base", _wall_caps(loop)      # merged ring z0.5-2
+                elif cy_ < -20:                 key, (a, b) = "trough", _tips(loop, +1)      # floor U opens up
+                else:                           key, (a, b) = "bigU", _tips(loop, -1)        # saddle opens down
+                o, i = _split_open(loop, a, b)
+                feats[key].append((round(z, 3), o, i))
+            else:                                              # ear lug: thin fin, +2.25mm to weld base & bigU
+                ears.append((round(z, 3), round(dz + 2.25, 3), _resamp_closed(loop)))
     topsec = m.section(plane_origin=[0, 0, 0.95 * H], plane_normal=[0, 0, 1]); Pp, _ = topsec.to_2D()
     od = max(Pp.discrete, key=lambda d: trimesh.path.polygons.Polygon(d).area if len(d) > 3 else 0)
     cx, cy, port_R = fit_circle(od)
-    return dict(H=H, base_z=DUCT_BASE_FRAC * H, levels=levels, osec=osec, isec=isec, strad=strad, ears=ears,
+    return dict(H=H, base_z=DUCT_BASE_FRAC * H, levels=levels, osec=osec, isec=isec, feats=feats, ears=ears,
                 port_R=port_R, port_cx=cx, port_cy=cy, wall=wall,
                 bbox_x=float(bb[1, 0] - bb[0, 0]), bbox_y=float(bb[1, 1] - bb[0, 1]))
 
 
 def emit_lofted_script(P, out_path):
-    """Emit a SELF-CONTAINED parametric build123d duct (discrete-feature mouth, spike/mouth_feat2.py method).
-    BODY = ruled loft of analytic arc/line annulus sections. MOUTH = discrete prisms fused onto the body:
-    straddling walls (trough/bigU/base) as fat outer-D minus inner-D, the 2 ear lugs as thin fins. All
-    geometry is baked (the BUILD re-derives nothing from the mesh). No skin spans the open<->closed change."""
+    """Emit a SELF-CONTAINED parametric build123d duct (SMOOTH mouth). BODY = ruled loft of analytic arc/line
+    annulus sections. MOUTH features each built over their OWN consistent-topology z-range: BASE + TROUGH are
+    LOFTED (smooth, no shelves) from their fat outer-D/inner-D face arcs with tip-anchored correspondence;
+    BIG-U (saddle/horns won't loft) is a fine prism stack; the 2 ear lugs are thin fins. Features weld onto
+    the body via burial caps, one OUTER.cut(INNER), iterative ear fuse, ShapeFix. All geometry is baked.
+    No skin spans the open<->closed change. See spike/mouth_smooth.py / RESUME-duct.md UPDATE 19."""
+    # FULL float precision (%.17g, round-trip exact): rounded coords nudge the OUTER/INNER faces into a
+    # boolean degeneracy (3dp -> cut returns the tool; 6dp -> cut hangs). Full precision == the spike -> clean cut.
+    g = lambda v: f"{v:.17g}"
     def fmt_sec(secs):
         return "[\n" + ",\n".join("    [" + ", ".join(
-            f"({a:.3f},{b:.3f},{c:.3f},{d:.3f},{r:.3f},{int(l)})" for a, b, c, d, r, l in s) + "]"
+            f"({g(a)},{g(b)},{g(c)},{g(d)},{g(r)},{int(l)})" for a, b, c, d, r, l in s) + "]"
             for s in secs) + "\n]"
     def fmt_poly(p):
-        return "[" + ",".join(f"({x:.3f},{y:.3f})" for x, y in p) + "]"
-    strad = "[\n" + ",\n".join(f"    ({z:.3f},{dz:.3f},{fmt_poly(o)},{fmt_poly(i)})" for z, dz, o, i in P["strad"]) + "\n]"
-    ears = "[\n" + ",\n".join(f"    ({z:.3f},{dz:.3f},{fmt_poly(r)})" for z, dz, r in P["ears"]) + "\n]"
+        return "[" + ",".join(f"({g(x)},{g(y)})" for x, y in p) + "]"
+    def fmt_feat(lst):
+        return "[\n" + ",\n".join(f"    ({g(z)},{fmt_poly(o)},{fmt_poly(i)})" for z, o, i in lst) + "\n]"
+    ears = "[\n" + ",\n".join(f"    ({g(z)},{g(dz)},{fmt_poly(r)})" for z, dz, r in P["ears"]) + "\n]"
     src = f'''"""AUTO-GENERATED by reverse_engineer.py (LOFTED path) — parametric build123d transition duct.
-BODY = ruled loft of analytic arc/line annulus sections (no spline skin), kept as separate fat OUTER + INNER
-solids. MOUTH = discrete prisms (the open<->closed transition can't be lofted -> smear): straddling walls as
-fat outer-D minus inner-D, 2 ear lugs as thin fins, all fused; one OUTER.cut(INNER) + ShapeFix -> a watertight
-2mm duct with crisp bayonet ears. See spike/RESUME-duct.md UPDATE 15."""
+BODY = ruled loft of analytic arc/line annulus sections. MOUTH = per-feature: BASE+TROUGH lofted smoothly
+(tip-anchored outer-D/inner-D face arcs, no prism shelves), BIG-U prism-stacked (saddle won't loft), 2 ear
+lugs as fins; features weld onto the body via burial caps; one OUTER.cut(INNER) + ShapeFix -> a watertight
+2mm duct, smooth mouth walls, crisp bayonet. See spike/mouth_smooth.py / RESUME-duct.md UPDATE 19."""
 import os, numpy as np
 from build123d import (BuildSketch, BuildLine, Plane, RadiusArc, Line, Polyline, make_face, loft, extrude,
                        Compound, Solid, export_stl, export_step)
 from shapely.geometry import Polygon as SPoly
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs_reb"); os.makedirs(OUT, exist_ok=True)
+ZBURY = {MOUTH_ZTOP}; BASE_ZTOP = {MOUTH_BASE_ZTOP}
 
 LEVELS = {[round(z, 2) for z in P["levels"]]}
 OSEC = {fmt_sec(P["osec"])}
 ISEC = {fmt_sec(P["isec"])}
-STRAD = {strad}
+BASE = {fmt_feat(P["feats"]["base"])}
+TROUGH = {fmt_feat(P["feats"]["trough"])}
+BIGU = {fmt_feat(P["feats"]["bigU"])}
 EARS = {ears}
 
 def _solid(d):
@@ -783,27 +815,87 @@ def arcsec(zc, arcs):
         make_face()
     return sk.sketch
 
-def clean_face(zc, pts):                                   # shapely buffer(0) repairs chord-closed self-touch
-    g = SPoly([(float(x), float(y)) for x, y in pts]).buffer(0)
-    if g.geom_type == "MultiPolygon": g = max(g.geoms, key=lambda x: x.area)
-    ring = list(g.exterior.coords)
+def poly_face(zc, pts):
     with BuildSketch(Plane.XY.offset(zc)) as sk:
-        with BuildLine(): Polyline(*[(float(x), float(y)) for x, y in ring], close=True)
+        with BuildLine(): Polyline(*[(float(x), float(y)) for x, y in pts], close=True)
         make_face()
     return sk.sketch
 
+def clean_face(zc, pts):                                   # shapely buffer(0) repairs chord-closed self-touch
+    g = SPoly([(float(x), float(y)) for x, y in pts]).buffer(0)
+    if g.geom_type == "MultiPolygon": g = max(g.geoms, key=lambda x: x.area)
+    return poly_face(zc, list(g.exterior.coords)[:-1])
+
+def resamp_open(arc, N):                                   # tip-to-tip (both tips kept) -> consistent loft corr.
+    a = np.asarray(arc, float); d = np.r_[0, np.cumsum(np.hypot(*np.diff(a, axis=0).T))]
+    u = np.linspace(0, d[-1], N, endpoint=True)
+    return np.c_[np.interp(u, d, a[:, 0]), np.interp(u, d, a[:, 1])]
+
+def arc_face(zc, arc, N):                                  # OPEN face arc -> CCW chord-closed fat face
+    q = resamp_open(arc, N)
+    if np.sum(q[:, 0] * np.roll(q[:, 1], -1) - np.roll(q[:, 0], -1) * q[:, 1]) < 0: q = q[::-1]
+    try: return poly_face(zc, q)
+    except Exception: return clean_face(zc, np.vstack([q, q[0]]))
+
+def feature_loft(levels, N):
+    s = _solid(loft([arc_face(z, arc, N) for z, arc in levels], ruled=True))
+    return Solid(s.wrapped.Reversed()) if s.volume < 0 else s
+
+def build_feature(levels, tag, ztop, force_prism=False):
+    s = Nuse = None
+    if len(levels) >= 2 and not force_prism:
+        for N in (120, 100, 80, 60):
+            try: s = feature_loft(levels, N); Nuse = N; break
+            except Exception: pass
+    if s is None:                                          # prism stack (BIG-U, or any loft that won't take)
+        for k, (z, arc) in enumerate(levels):
+            dz = (levels[k + 1][0] - z + 0.6) if k + 1 < len(levels) else max(ztop - z, 0.5)
+            slab = _solid(extrude(arc_face(z, arc, 120), amount=dz))
+            s = slab if s is None else _solid(s + slab)
+        return s
+    zt, top = levels[-1]                                   # straight burial cap -> overlap neighbour/body -> weld
+    return _solid(s.fuse(_solid(extrude(arc_face(zt, top, Nuse), amount=max(ztop - zt, 0.5)))))
+
+def weld(parts):                                           # fuse pieces that connect; defer+retry (no drop)
+    base = parts[0]; pending = list(parts[1:]); prog = True
+    while pending and prog:
+        prog = False; still = []
+        for p in pending:
+            rs = [s for s in _coerce(base.fuse(p)).solids() if s.volume > 1.0]
+            if len(rs) == 1: base = rs[0]; prog = True
+            else: still.append(p)
+        pending = still
+    return base
+
+def fcut(a, b, fuzz=1e-3):                                  # FUZZY cut: robust where the baked (rounded) face
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut             # arcs make OUTER/INNER faces near-coincident and a
+    from OCP.TopTools import TopTools_ListOfShape           # plain cut degenerates (returns the tool uncut).
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopAbs import TopAbs_SOLID
+    from OCP.TopoDS import TopoDS
+    la = TopTools_ListOfShape(); la.Append(a.wrapped)
+    lb = TopTools_ListOfShape(); lb.Append(b.wrapped)
+    op = BRepAlgoAPI_Cut(); op.SetArguments(la); op.SetTools(lb); op.SetFuzzyValue(fuzz); op.Build()
+    ex = TopExp_Explorer(op.Shape(), TopAbs_SOLID); sols = []
+    while ex.More():
+        sols.append(Solid(TopoDS.Solid_s(ex.Current()))); ex.Next()
+    return max(sols, key=lambda s: s.volume) if sols else None
+
 body_outer = _solid(loft([arcsec(z, a) for z, a in zip(LEVELS, OSEC)], ruled=True))
 body_inner = _solid(loft([arcsec(z, a) for z, a in zip(LEVELS, ISEC)], ruled=True))
-outers, inners, ears = [body_outer], [body_inner], []
-for z, dz, o, i in STRAD:
-    outers.append(_solid(extrude(clean_face(z, o), amount=dz)))
-    inners.append(_solid(extrude(clean_face(z, i), amount=dz)))
-for z, dz, r in EARS:
-    ears.append(_solid(extrude(clean_face(z, r), amount=dz)))
-OUTER = _coerce(outers[0].fuse(*outers[1:])); INNER = _coerce(inners[0].fuse(*inners[1:]))
-duct = OUTER.cut(INNER)
-for ear in ears:                                          # iterative fuse (multi-fuse can blow up); keep big solid
-    res = _coerce(duct.fuse(ear)); rs = [s for s in res.solids() if s.volume > 1.0]
+outers, inners = [body_outer], [body_inner]
+for key, lv in (("trough", TROUGH), ("bigU", BIGU), ("base", BASE)):    # trough/bigU reach body first, then base
+    if not lv: continue
+    zt = BASE_ZTOP if key == "base" else ZBURY; fp = (key == "bigU")
+    outers.append(build_feature([(z, o) for z, o, i in lv], "outer", zt, fp))
+    inners.append(build_feature([(z, i) for z, o, i in lv], "inner", zt, fp))
+OUTER = weld(outers); INNER = weld(inners)
+duct = _solid(_coerce(OUTER.cut(INNER)))                 # plain cut (clean at 6dp precision -> no seam cracks)
+if duct.volume > 0.5 * OUTER.volume:                     # degenerate (returned the tool) -> fuzzy fallback
+    fd = fcut(OUTER, INNER)
+    if fd is not None: duct = fd
+for z, dz, r in EARS:                                     # ears = solid fins fused on (cutting them breaks WT)
+    res = _coerce(duct.fuse(_solid(extrude(clean_face(z, r), amount=dz)))); rs = [s for s in res.solids() if s.volume > 1.0]
     duct = max(rs, key=lambda s: s.volume) if rs else duct
 real = [s for s in duct.solids() if s.volume > 1.0]
 if len(real) == 1: duct = real[0]
@@ -815,14 +907,20 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopAbs import TopAbs_SHELL
 w = duct.wrapped
 u = ShapeUpgrade_UnifySameDomain(w, True, True, True); u.Build(); w = u.Shape()
-sew = BRepBuilderAPI_Sewing(0.05, True, True, True, False); sew.Add(w); sew.Perform(); w = sew.SewedShape()
-sf = ShapeFix_Shape(w); sf.SetPrecision(0.05); sf.SetMaxTolerance(0.2); sf.Perform(); w = sf.Shape()
+sew = BRepBuilderAPI_Sewing(0.15, True, True, True, False); sew.Add(w); sew.Perform(); w = sew.SewedShape()
+sf = ShapeFix_Shape(w); sf.SetPrecision(0.1); sf.SetMaxTolerance(0.3); sf.Perform(); w = sf.Shape()
 try:
     ex = TopExp_Explorer(w, TopAbs_SHELL); duct = Solid(ShapeFix_Solid().SolidFromShell(TopoDS.Shell_s(ex.Current())))
 except Exception:
     duct = Solid(w)
 print(f"[reb] valid={{duct.is_valid}} vol={{duct.volume:.0f}} faces={{len(duct.faces())}} solids={{len(duct.solids())}}")
 export_step(duct, os.path.join(OUT, "reb.step")); export_stl(duct, os.path.join(OUT, "reb.stl"))
+# drop degenerate tessellation slivers at the loft<->prism seams -> single watertight STL manifold
+import trimesh as _tm
+_r = _tm.load(os.path.join(OUT, "reb.stl"), force="mesh")
+_r.merge_vertices(); _r.update_faces(_r.nondegenerate_faces()); _r.update_faces(_r.unique_faces()); _r.remove_unreferenced_vertices()
+_r.export(os.path.join(OUT, "reb.stl"))
+print(f"[reb] mesh: comps={{len(_r.split(only_watertight=False))}} watertight={{_r.is_watertight}}")
 '''
     open(out_path, "w").write(src)
 

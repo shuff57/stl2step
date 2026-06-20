@@ -1,4 +1,33 @@
-# Handoff — lofted DUCT: 1:1 GATE PASS (p99<1mm), watertight, 11/11; methodology documented
+# Handoff — lofted DUCT: SMOOTH mouth (no prism shelves), watertight, 11/11, p99<1mm
+
+## ★★★ UPDATE 19 (2026-06-20) — MOUTH IS SMOOTH (prism-stack shelves killed); watertight; 99.7/99.8% both dirs
+The mouth walls were stacked extrude-prisms (one ~1mm slab per z) -> visible horizontal SHELVES. Now the
+mouth is built per-FEATURE over each feature's own consistent-topology z-range, folded into reverse_engineer.py
+(`extract_lofted` + `emit_lofted_script`) and spiked in `spike/mouth_smooth.py`:
+- TROUGH (floor U, opens up) + BASE (merged base ring) are LOFTED smoothly from their fat outer-D/inner-D
+  OPEN face arcs -> no shelves on the trough floor (the dominant offender). Each arc is split at the wall TIPS
+  (extreme-y per x-side: `_tips`, +1 trough / -1 bigU) NOT curvature (`_wall_caps` grabbed a horn on bigU),
+  kept OPEN + tip-anchored (right tip at index 0) so `poly_face(close=True)`'s chord lands on the SAME 2
+  vertices every level -> consistent loft correspondence, no twist. arc_face forces CCW (outer/inner are
+  opposite ribbon halves -> opposite winding -> one lofts negative); feature_loft reverses a negative solid.
+- BIG-U (upper saddle + horns) is PRISM-stacked: its arc won't loft (horns won't arc-length-align, loft
+  collapses/twists; landmark-locking failed too). 1mm slabs on those near-vertical walls step <<1mm.
+- Each feature gets a straight burial CAP up to its `ztop` (base->5 bridges the trough; trough/bigU->17 bury
+  in the body annulus z15+) so the WELD connects. weld() = fuse-pieces-that-connect, defer+retry (NOT
+  keep-largest, which silently dropped bigU). OUTER/INNER each weld to ONE solid; ONE OUTER.cut(INNER).
+- EARS = solid fins fused on with +2.25mm overlap into bigU (a clean interpenetration weld; less -> a knife-edge
+  sliver crack at the left ear; more -> smears the bayonet lug).
+- WATERTIGHT crux: the emit must bake coords at FULL float precision (`%.17g`). 3dp nudged OUTER/INNER faces
+  into a boolean degeneracy (cut returned the tool uncut -> a solid blob, 2/11); 6dp made the cut HANG. Full
+  precision == the spike -> clean cut, 0 open edges. A final trimesh merge_vertices+nondegenerate drops the
+  tessellation slivers at the loft<->prism seams -> single watertight manifold.
+RESULT (area-sampled both dirs, base-z aligned): whole part cov@1mm 99.7%(src->reb)/99.8%(reb->src), p99
+0.75/0.80mm; MOUTH z0-14 cov@1mm 99.1% both, p99 0.95/0.87mm; watertight single component 0 boundary edges;
+valid closed BREP/STEP (vol 176250). Gate 11/11. No shelves (diag_shelfcheck.png: smooth trough wall + crisp
+bayonet notch). bezel 9/9, flange 14/14 re-confirmed unchanged. Diags: spike/mouth_smooth.py (the build),
+diag_smooth2.png (z3/5/8/11 overlay), diag_horn.png, diag_shelfcheck.png.
+
+---
 
 ## ★★★ UPDATE 18 (2026-06-20) — DUCT passes the 1:1 surface gate (p99<1mm); general playbook written
 Whole part both directions: cov@1mm 99.66%, cov@0.5mm 96.9%, p99 0.79mm, max 3.40mm, watertight, 11/11.
