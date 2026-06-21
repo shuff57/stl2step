@@ -1,4 +1,18 @@
-# Handoff — lofted DUCT: SMOOTH mouth, watertight, 11/11; mouth 99.8/99.9%, max dev 2.6mm, no ear scales
+# Handoff — lofted DUCT: SMOOTH mouth, watertight, 11/11; mouth 99.8/99.9%, max dev 2.6mm
+
+## ★ UPDATE 24 (2026-06-21) — the ear "scales" were DASH Z-FIGHTING, not geometry; fixed the renderer
+User still saw stacked "scales" on the bayonet ear after UPDATE 23. Diagnosis: the GEOMETRY is correct
+(VTK offscreen renders of reb.stl are clean; whole-part 99.8/99.9%, watertight, valid STEP) — the scales are
+WebGL Z-FIGHTING in the dash three.js viewer. The dash camera was `PerspectiveCamera(40,1,0.1,8000)` — an
+80000:1 near/far range -> terrible depth precision -> the duct's thin (2mm) overlapping wall faces at the
+feature junctions flicker as shingles. The mesh has ~55 near-coincident parallel face pairs in the ear (vs
+src 7) from the discrete-feature overlap-fuse (every feature overlaps its neighbour to weld), but they're
+sub-0.25mm folds the renderer can't separate, NOT a real defect. FIX (spike/dash/index.html): WebGLRenderer
+`logarithmicDepthBuffer:true` + camera near 0.1->1, far 8000->4000. The ears now render as smooth bands
+matching the source (confirmed in the dash split view). Geometry/pipeline UNCHANGED (reverse_engineer.py not
+touched this round). NOTE for future: the ~55 coincident folds are inherent to overlap-fuse; to remove them
+in geometry (not just rendering) would need non-overlapping abutting features (a mouth restructure) — deferred
+since the model is dimensionally correct and the STEP is valid.
 
 ## ★ UPDATE 23 (2026-06-21) — EAR "fish-scale" overlap fixed: cap the ear fins at the big-U bottom
 User (close-up dash image) flagged stacked overlapping "scales" on the bayonet EAR. Cause: the ear fins
