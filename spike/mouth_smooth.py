@@ -213,7 +213,7 @@ def classify(m):
 def build_body(m):
   # ---- BODY: ruled loft of analytic arc/line annulus sections ----
   levels, osec, isec = [], [], []
-  for z in [15.0] + [round(f * H, 2) for f in RE.DUCT_LEVELS_FRAC]:
+  for z in [14.5, 15.0] + [round(f * H, 2) for f in RE.DUCT_LEVELS_FRAC]:
     o, i = RE.duct_loops_at(m, z)
     if o is None: continue
     levels.append(round(z, 2)); osec.append(RE.uniform_arcs(o, K=48)); isec.append(RE.uniform_arcs(i, K=48))
@@ -233,7 +233,7 @@ def main():
   ZTOP = {"base": 4.0, "trough": ZBURY, "bigU": ZBURY}  # base bridges JUST to the trough (z3.5); higher overshoots
 
   TIP = [lambda a, n=n: resamp_tip(a, n) for n in (120, 100, 80, 60)]
-  HORN = [lambda a, p=p: resamp_horn(a, *p) for p in ((22, 38), (18, 32), (15, 30), (12, 24))]
+  HORN = [lambda a, p=p: resamp_horn(a, *p) for p in ((55, 95), (45, 80), (35, 60), (22, 38))]  # pair-loft takes fine
   RES_O = {"base": TIP, "trough": TIP, "bigU": HORN}   # big-U OUTER: horn-landmark (sharp horns won't arc-align)
   RES_I = {"base": TIP, "trough": TIP, "bigU": TIP}    # big-U INNER: no sharp horns -> plain tip lofts clean
   for key in ("trough", "bigU", "base"):                # weld order: body<-trough/bigU (reach body), then base

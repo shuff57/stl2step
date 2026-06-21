@@ -1,4 +1,17 @@
-# Handoff — lofted DUCT: SMOOTH mouth, watertight, 11/11, p99<1mm; front lip fixed (mouth 99.3-99.5%)
+# Handoff — lofted DUCT: SMOOTH mouth, watertight, 11/11; mouth 99.8/99.9%, max dev 2.64mm
+
+## ★★ UPDATE 22 (2026-06-21) — FINER big-U pair-loft -> smooth saddle/lip; mouth 99.8/99.9%, max dev 3.6->2.6mm
+User (reviewing the dash split view) flagged the bottom lip still imperfect — it was the BIG-U saddle wall
+faceted from the COARSE horn-loft (Na15-22). KEY: big-U is now PAIR-loft (UPDATE 19), and pairwise lofts are
+robust even at FINE resampling (Na50/Nb90 passed) — the coarse setting was only ever needed for the FULL loft.
+So bump HORN to ((55,95),(45,80),(35,60),(22,38)) -> the saddle/lip is smooth and big-U OUTER vol 123656 ->
+127639 (closer to true ~127k). The finer profile reopened the z15 body<->mouth seam (9 T-junction edges at
+x±82); fixed by dropping the body's lowest annulus to z14.5 (body_z=[14.5,15.0]+...) so the mouth caps (->z17)
+fully bury the body bottom rim. RESULT: MOUTH z0-14 cov@1mm 99.8%(src->reb)/99.9%(reb->src) p99 0.85 (was
+99.5/99.3); whole-part 99.8/99.9%; dash cover 99.84%, MAX DEV 3.62->2.64mm; watertight valid BREP 11/11. The
+trough floor lip itself was already ~100%/<1mm (the defect was the saddle, not the floor). bezel/flange untouched.
+
+## UPDATE 21 (2026-06-20) — FRONT-LIP MANGLING FIXED: it was the BASE CAP overshooting the catch region
 
 ## ★★ UPDATE 21 (2026-06-20) — FRONT-LIP MANGLING FIXED: it was the BASE CAP overshooting the catch region
 The front-lip mangling (UPDATE 20) was NOT the catch hook being hard to model — it was the BASE feature's

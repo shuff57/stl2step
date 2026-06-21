@@ -725,7 +725,8 @@ def extract_lofted(m):
     levels, osec, isec = [], [], []
     o0, i0 = duct_loops_at(m, 0.5 * H)
     wall = float(np.median([np.hypot(*(o0[k] - i0[k])) for k in range(len(o0))])) if o0 is not None else 2.0
-    body_z = [15.0] + [round(f * H, 2) for f in DUCT_LEVELS_FRAC]   # z15 = lowest clean annulus -> deeper
+    body_z = [14.5, 15.0] + [round(f * H, 2) for f in DUCT_LEVELS_FRAC]   # z14.5 = deepest clean annulus ->
+    # the mouth feature caps (->z17) fully bury the body bottom rim -> seam welds (no z15 T-junction crack)
     for z in body_z:                                                # seam overlap with the mouth prisms (->z16)
         o, i = duct_loops_at(m, z)
         if o is not None:                                          # K=48: resolve the saddle horn tips (the
@@ -907,7 +908,7 @@ def fcut(a, b, fuzz=1e-3):                                  # FUZZY cut: robust 
     return max(sols, key=lambda s: s.volume) if sols else None
 
 TIP = [lambda a, n=n: resamp_tip(a, n) for n in (120, 100, 80, 60)]
-HORN = [lambda a, p=p: resamp_horn(a, *p) for p in ((22, 38), (18, 32), (15, 30), (12, 24))]
+HORN = [lambda a, p=p: resamp_horn(a, *p) for p in ((55, 95), (45, 80), (35, 60), (22, 38))]  # pair-loft takes fine -> smooth saddle
 body_outer = _solid(loft([arcsec(z, a) for z, a in zip(LEVELS, OSEC)], ruled=True))
 body_inner = _solid(loft([arcsec(z, a) for z, a in zip(LEVELS, ISEC)], ruled=True))
 outers, inners = [body_outer], [body_inner]

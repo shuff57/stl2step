@@ -1,6 +1,6 @@
 {
   "tol_mm": 1.0,
-  "version": 1782009340,
+  "version": 1782053403,
   "parts": {
     "bezel": {
       "hotspots": [
@@ -133,7 +133,7 @@
           "x": -70.17,
           "y": -16.45,
           "z": 10.07,
-          "mm": 2.22
+          "mm": 2.09
         },
         {
           "x": -80.24,
@@ -167,12 +167,12 @@
         }
       ],
       "phase_deg": 0,
-      "rms_pct": 0.056,
-      "p95_pct": 0.111,
-      "max_mm": 3.62,
-      "coverage_pct": 99.79,
-      "uncaptured_pct": 0.21,
-      "coverage_vertex_pct": 95.24,
+      "rms_pct": 0.055,
+      "p95_pct": 0.109,
+      "max_mm": 2.64,
+      "coverage_pct": 99.84,
+      "uncaptured_pct": 0.16,
+      "coverage_vertex_pct": 99.39,
       "pass": true,
       "features": []
     }
