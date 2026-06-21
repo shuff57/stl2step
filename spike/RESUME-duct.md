@@ -1,4 +1,15 @@
-# Handoff — lofted DUCT: SMOOTH mouth, watertight, 11/11; mouth 99.8/99.9%, max dev 2.64mm
+# Handoff — lofted DUCT: SMOOTH mouth, watertight, 11/11; mouth 99.8/99.9%, max dev 2.6mm, no ear scales
+
+## ★ UPDATE 23 (2026-06-21) — EAR "fish-scale" overlap fixed: cap the ear fins at the big-U bottom
+User (close-up dash image) flagged stacked overlapping "scales" on the bayonet EAR. Cause: the ear fins
+(full tall side-wall loop x70-96, extruded +2.25mm -> top z~7.3) PLOWED UP into the big-U saddle (z5.5+,
+which already models the ear bulge to x94), and the ear bulge (x95.6) protrudes past big-U (x94.4) -> the
+overlapping ear-prism + big-U surfaces show as roof-shingle scales. FIX: cap the ear extrude at the big-U
+bottom -> `amount = max(6.0 - z, 1.5)` (top ~z6, only ~0.5mm weld overlap into big-U) so the ears own just
+the z3-6 region they're needed for and the big-U owns the smooth saddle above. Ear overlap-zone (x>68,z4.5-9)
+reb->src 100% cov / max 0.60mm (was the scale phantom); x-z ear-wall sections now match the source cleanly
+(diag_earwall.png). Whole-part 99.8/99.9%, max dev 2.58mm, watertight valid 11/11. NOTE: ears CAN'T be removed
+(reb->src mouth drops to 92.5% — they're load-bearing z3-5.5 where big-U doesn't reach). bezel/flange untouched.
 
 ## ★★ UPDATE 22 (2026-06-21) — FINER big-U pair-loft -> smooth saddle/lip; mouth 99.8/99.9%, max dev 3.6->2.6mm
 User (reviewing the dash split view) flagged the bottom lip still imperfect — it was the BIG-U saddle wall

@@ -1,6 +1,6 @@
 {
   "tol_mm": 1.0,
-  "version": 1782053403,
+  "version": 1782055598,
   "parts": {
     "bezel": {
       "hotspots": [
@@ -167,9 +167,9 @@
         }
       ],
       "phase_deg": 0,
-      "rms_pct": 0.055,
-      "p95_pct": 0.109,
-      "max_mm": 2.64,
+      "rms_pct": 0.053,
+      "p95_pct": 0.107,
+      "max_mm": 2.58,
       "coverage_pct": 99.84,
       "uncaptured_pct": 0.16,
       "coverage_vertex_pct": 99.39,

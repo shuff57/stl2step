@@ -249,8 +249,8 @@ def main():
   cutres = OUTER.cut(INNER)
   print(f"cut result solids vols={sorted([round(s.volume) for s in coerce(cutres).solids()])[-4:]}")
   duct = solid(coerce(cutres))                       # cut -> ShapeList; keep the wall solid
-  for z, dz, rib in ears:                            # small overlap into big-U -> clean weld w/o smearing the lug
-    fin = solid(extrude(poly_face(z, clean_ring(rib)), amount=dz + 0.75))
+  for z, dz, rib in ears:                            # cap the ear at the big-U bottom (z~6) so it doesn't plow
+    fin = solid(extrude(poly_face(z, clean_ring(rib)), amount=max(6.0 - z, 1.5)))  # up into the saddle -> scales
     res = coerce(duct.fuse(fin)); rs = [s for s in res.solids() if s.volume > 1.0]
     duct = max(rs, key=lambda s: s.volume) if rs else duct
   real = [s for s in duct.solids() if s.volume > 1.0]

@@ -750,8 +750,9 @@ def extract_lofted(m):
                 else:                           key, (a, b) = "bigU", _tips(loop, -1)        # saddle opens down
                 o, i = _split_open(loop, a, b)
                 feats[key].append((round(z, 3), o, i))
-            else:                                              # ear lug: thin fin (RAW loop -> buffer(0) at build;
-                ears.append((round(z, 3), round(dz + 2.25, 3), loop))    # resampling shifts the lug corners -> invalid face)
+            else:                                              # ear lug fin: cap the top at the big-U bottom (z~6) so
+                ears.append((round(z, 3), round(max(6.0 - z, 1.5), 3), loop))  # it doesn't plow up into the saddle -> scales
+                # (RAW loop -> buffer(0) at build; resampling shifts the lug corners -> invalid face)
     topsec = m.section(plane_origin=[0, 0, 0.95 * H], plane_normal=[0, 0, 1]); Pp, _ = topsec.to_2D()
     od = max(Pp.discrete, key=lambda d: trimesh.path.polygons.Polygon(d).area if len(d) > 3 else 0)
     cx, cy, port_R = fit_circle(od)
