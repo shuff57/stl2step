@@ -635,7 +635,8 @@ def lip_band(m, z, N=120):
 MOUTH_Z = list(np.arange(0.5, 14.01, 1.0))     # open-mouth band up to the near-closed sections
 MOUTH_OVL = 0.6                                 # z-overlap so adjacent prisms interpenetrate -> weld
 MOUTH_ZTOP = 17.0                               # bury mouth feature tops in the body annulus (z15+) -> weld seam
-MOUTH_BASE_ZTOP = 5.0                           # the base merged ring only bridges up to the trough/ears
+MOUTH_BASE_ZTOP = 4.0                           # base bridges JUST to the trough (z3.5); higher overshoots the
+                                                # catch-hook region (z3-5) -> mangled front lip (UPDATE 21)
 
 
 def _ribbons_at(m, z, per_min=40.0):

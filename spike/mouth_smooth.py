@@ -230,7 +230,8 @@ def main():
   body_outer, body_inner = build_body(m)
   # ---- MOUTH: per-feature loft of fat outer-D / inner-D (+ burial cap into the body) ----
   outers, inners = [body_outer], [body_inner]
-  ZTOP = {"base": 5.0, "trough": ZBURY, "bigU": ZBURY}  # base only bridges up to the trough; trough/bigU bury in body
+  ZTOP = {"base": 4.0, "trough": ZBURY, "bigU": ZBURY}  # base bridges JUST to the trough (z3.5); higher overshoots
+
   TIP = [lambda a, n=n: resamp_tip(a, n) for n in (120, 100, 80, 60)]
   HORN = [lambda a, p=p: resamp_horn(a, *p) for p in ((22, 38), (18, 32), (15, 30), (12, 24))]
   RES_O = {"base": TIP, "trough": TIP, "bigU": HORN}   # big-U OUTER: horn-landmark (sharp horns won't arc-align)

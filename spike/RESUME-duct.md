@@ -1,4 +1,18 @@
-# Handoff — lofted DUCT: SMOOTH mouth, watertight, 11/11, p99<1mm; FRONT-LIP/BAYONET = last residual
+# Handoff — lofted DUCT: SMOOTH mouth, watertight, 11/11, p99<1mm; front lip fixed (mouth 99.3-99.5%)
+
+## ★★ UPDATE 21 (2026-06-20) — FRONT-LIP MANGLING FIXED: it was the BASE CAP overshooting the catch region
+The front-lip mangling (UPDATE 20) was NOT the catch hook being hard to model — it was the BASE feature's
+burial cap overshooting. The base (merged ring z0.5-2.5) capped straight up to z5 (`MOUTH_BASE_ZTOP`), so the
+z2.5 base profile was extruded through z3-5 — right across the bayonet-catch region — where the real shape is
+the trough+hook. That stale base profile cut a spurious diagonal panel across the catch (diag_catchhook.png).
+FIX (one constant): MOUTH_BASE_ZTOP 5.0 -> 4.0 — the base now bridges JUST to the trough (z3.5, +0.5 overlap
+to weld) instead of plowing through the catch. z4/5/6 catch now match the source exactly (diag_catch_fixed.png);
+only a faint z3 residual remains (the base<->trough open<->closed transition, a 1mm band, inherent).
+RESULT: MOUTH z0-14 cov@1mm 99.5%(src->reb)/99.3%(reb->src) p99 0.86/0.88 (was 98.8/98.3, p99 1.1/1.4);
+whole-part 99.8% both, p99 0.73/0.79; watertight valid BREP (vol 175751); 11/11. The corner-preserving trough
+resample (`resamp_corner`) + trough pair-loft were also TRIED and REGRESSED (dropped the lower trough segments)
+-> reverted; the base-cap was the real cause. NEXT (sub-0.5% residuals): z3 transition band; the horn-loft
+coarseness (mouth p99 ~0.9mm at the bigU horns).
 
 ## ★ UPDATE 20 (2026-06-20) — front-lip/bayonet-catch mangling = the last ~0.7%; approaches logged
 After UPDATE 19 (all mouth walls lofted, no shelves), the user flagged the FRONT OF THE LIP still looks

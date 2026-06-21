@@ -8,7 +8,7 @@ from build123d import (BuildSketch, BuildLine, Plane, RadiusArc, Line, Polyline,
                        Compound, Solid, export_stl, export_step)
 from shapely.geometry import Polygon as SPoly
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs_reb"); os.makedirs(OUT, exist_ok=True)
-ZBURY = 17.0; BASE_ZTOP = 5.0
+ZBURY = 17.0; BASE_ZTOP = 4.0
 
 LEVELS = [15.0, 15.7, 21.2, 26.69, 32.97, 40.82, 50.24, 62.8, 75.36, 87.92, 100.48, 113.04, 125.6, 135.02, 144.44, 150.72, 155.43, 156.69]
 OSEC = [
