@@ -19,6 +19,9 @@ def heat_colors(d, tol):
     rgba = np.stack([np.clip(t*2,0,1), np.clip(2-t*2,0,1), np.zeros_like(t), np.ones_like(t)], 1)
     return (rgba * 255).astype(np.uint8)
 
+import shutil                                            # the pipeline writes reb.stl; refresh the dash from it
+_rb = os.path.join(HERE, "outputs_reb", "reb.stl"); _dc = os.path.join(HERE, "outputs_reb", "duct.stl")
+if os.path.exists(_rb): shutil.copyfile(_rb, _dc)
 src = load("source_intake.stl"); reb = load(os.path.join("outputs_reb", "duct.stl"))
 d_src = trimesh.proximity.ProximityQuery(reb).on_surface(src.vertices)[1]
 d_reb = trimesh.proximity.ProximityQuery(src).on_surface(reb.vertices)[1]

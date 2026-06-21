@@ -1,31 +1,38 @@
-# Handoff — lofted DUCT: SMOOTH mouth (no prism shelves), watertight, 11/11, p99<1mm
+# Handoff — lofted DUCT: SMOOTH mouth (ALL walls lofted, no prism shelves), watertight, 11/11, p99<1mm
 
-## ★★★ UPDATE 19 (2026-06-20) — MOUTH IS SMOOTH (prism-stack shelves killed); watertight; 99.7/99.8% both dirs
-The mouth walls were stacked extrude-prisms (one ~1mm slab per z) -> visible horizontal SHELVES. Now the
-mouth is built per-FEATURE over each feature's own consistent-topology z-range, folded into reverse_engineer.py
+## ★★★ UPDATE 19 (2026-06-20) — MOUTH FULLY SMOOTH: every mouth wall LOFTED (no prism shelves anywhere); watertight
+The mouth walls were stacked extrude-prisms (one ~1mm slab per z) -> visible horizontal SHELVES. Now EVERY
+mouth feature is a ruled LOFT over its own consistent-topology z-range, folded into reverse_engineer.py
 (`extract_lofted` + `emit_lofted_script`) and spiked in `spike/mouth_smooth.py`:
-- TROUGH (floor U, opens up) + BASE (merged base ring) are LOFTED smoothly from their fat outer-D/inner-D
-  OPEN face arcs -> no shelves on the trough floor (the dominant offender). Each arc is split at the wall TIPS
-  (extreme-y per x-side: `_tips`, +1 trough / -1 bigU) NOT curvature (`_wall_caps` grabbed a horn on bigU),
-  kept OPEN + tip-anchored (right tip at index 0) so `poly_face(close=True)`'s chord lands on the SAME 2
-  vertices every level -> consistent loft correspondence, no twist. arc_face forces CCW (outer/inner are
-  opposite ribbon halves -> opposite winding -> one lofts negative); feature_loft reverses a negative solid.
-- BIG-U (upper saddle + horns) is PRISM-stacked: its arc won't loft (horns won't arc-length-align, loft
-  collapses/twists; landmark-locking failed too). 1mm slabs on those near-vertical walls step <<1mm.
+- TROUGH (floor U, opens up) + BASE (merged base ring) = one full ruled loft of their fat outer-D/inner-D
+  OPEN face arcs. Each arc is split at the wall TIPS (extreme-y per x-side: `_tips`, +1 trough / -1 bigU) NOT
+  curvature (`_wall_caps` grabbed a horn on bigU), kept OPEN + tip-anchored (right tip at index 0) so
+  `poly_face(close=True)`'s chord lands on the SAME 2 vertices every level -> consistent correspondence, no
+  twist. arc_face forces CCW (outer/inner are opposite ribbon halves -> opposite winding -> one lofts
+  negative); reverse a negative-volume solid.
+- BIG-U (upper saddle + horns) = PAIRWISE ruled loft (`pair_loft`): the full multi-section loft collapses on
+  the sharp horns ("command not done" / half-volume). Lofting each CONSECUTIVE PAIR and fusing gives the SAME
+  stepless piecewise-ruled surface but robust (each pair = 2 sections). KEY: OUTER uses HORN-LANDMARK resample
+  (`resamp_horn`: anchor the 2 horns = max-y per x-side at fixed indices -> the ruled loft can't drift/cut the
+  sharp corner); INNER has no sharp horns so plain TIP resample. A bad pair falls back to a 1mm prism for THAT
+  pair only. This is what makes the visible side walls smooth (was the user's "stair-stepping is a strict no").
 - Each feature gets a straight burial CAP up to its `ztop` (base->5 bridges the trough; trough/bigU->17 bury
   in the body annulus z15+) so the WELD connects. weld() = fuse-pieces-that-connect, defer+retry (NOT
   keep-largest, which silently dropped bigU). OUTER/INNER each weld to ONE solid; ONE OUTER.cut(INNER).
-- EARS = solid fins fused on with +2.25mm overlap into bigU (a clean interpenetration weld; less -> a knife-edge
-  sliver crack at the left ear; more -> smears the bayonet lug).
-- WATERTIGHT crux: the emit must bake coords at FULL float precision (`%.17g`). 3dp nudged OUTER/INNER faces
-  into a boolean degeneracy (cut returned the tool uncut -> a solid blob, 2/11); 6dp made the cut HANG. Full
-  precision == the spike -> clean cut, 0 open edges. A final trimesh merge_vertices+nondegenerate drops the
-  tessellation slivers at the loft<->prism seams -> single watertight manifold.
-RESULT (area-sampled both dirs, base-z aligned): whole part cov@1mm 99.7%(src->reb)/99.8%(reb->src), p99
-0.75/0.80mm; MOUTH z0-14 cov@1mm 99.1% both, p99 0.95/0.87mm; watertight single component 0 boundary edges;
-valid closed BREP/STEP (vol 176250). Gate 11/11. No shelves (diag_shelfcheck.png: smooth trough wall + crisp
-bayonet notch). bezel 9/9, flange 14/14 re-confirmed unchanged. Diags: spike/mouth_smooth.py (the build),
-diag_smooth2.png (z3/5/8/11 overlay), diag_horn.png, diag_shelfcheck.png.
+- EARS = solid fins fused on, RAW loop -> buffer(0) at build (resampling shifts the lug corners -> invalid
+  BREP face), +2.25mm overlap into bigU (clean interpenetration weld; less -> sliver, more -> smears the lug).
+- WATERTIGHT crux #1: bake coords at FULL float precision (`%.17g`). 3dp nudged OUTER/INNER faces into a
+  boolean degeneracy (cut returns the tool uncut -> solid blob, 2/11); 6dp made the cut HANG. Full prec == the
+  spike -> clean cut. #2: a degenerate knife-edge sliver where the ear meets the lofted big-U horn (3 coincident
+  but unmerged verts) -> weld ONLY the boundary (open-edge) verts within 0.1mm (a global merge over-welds the
+  fine curved-wall tessellation -> shreds it; mesh nondegenerate+fill_holes can't close it).
+RESULT (area-sampled both dirs, base-z aligned): whole part cov@1mm 99.7% both, p99 0.77/0.82mm; MOUTH z0-14
+cov@1mm 98.8/98.3%, p99 1.1/1.4mm (slightly softer than the prism's 99.1% — the cost of the coarse horn-loft,
+worth it for stepless walls); watertight single component 0 boundary edges; VALID closed BREP/STEP (vol
+175912). Gate 11/11. No shelves anywhere (diag_final_steps.png: smooth side-wall ramp; diag_shelfcheck.png:
+smooth trough + crisp bayonet). bezel 9/9, flange 14/14 unchanged. `_refresh_duct_dash.py` now cp's reb->duct.stl
+(it read a stale duct.stl before -> dash looked unchanged). Diags: spike/mouth_smooth.py, diag_steps2.png,
+diag_final_steps.png.
 
 ---
 

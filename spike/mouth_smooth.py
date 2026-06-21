@@ -82,21 +82,34 @@ def poly_face(zc, pts):
     return sk.sketch
 
 
-def resamp_open(arc, N):
-    """arc-length resample an OPEN arc to N pts with BOTH tips kept (endpoint=True) -> tip at index 0, N-1."""
-    d = np.r_[0, np.cumsum(np.hypot(*np.diff(arc, axis=0).T))]
-    u = np.linspace(0, d[-1], N, endpoint=True)
-    return np.c_[np.interp(u, d, arc[:, 0]), np.interp(u, d, arc[:, 1])]
+def _seg(seg, N, endpoint):
+    d = np.r_[0, np.cumsum(np.hypot(*np.diff(seg, axis=0).T))]
+    u = np.linspace(0, d[-1], N, endpoint=endpoint)
+    return np.c_[np.interp(u, d, seg[:, 0]), np.interp(u, d, seg[:, 1])]
 
 
-def arc_face(zc, arc, N):
-    """closed fat face from an OPEN face arc: resample tip-to-tip, close with the chord, force CCW (so
-    lofted solids are positive — outer/inner are opposite halves of one ribbon loop -> opposite winding).
-    buffer(0) fallback repairs a self-touching chord. CCW is applied consistently per arc so the loft
-    correspondence (tip at index 0/N-1) is preserved across a feature's levels."""
-    q = resamp_open(arc, N)
-    a2 = np.sum(q[:, 0] * np.roll(q[:, 1], -1) - np.roll(q[:, 0], -1) * q[:, 1])
-    if a2 < 0:
+def resamp_tip(arc, N=120):
+    """plain tip-to-tip resample (both tips kept). For TROUGH/BASE: smooth single arcs that loft directly."""
+    return _seg(arc, N, True)
+
+
+def resamp_horn(arc, Na=15, Nb=30):
+    """LANDMARK resample for BIG-U: anchor the 2 horns (max-y per x-side) at fixed indices so the loft
+    correspondence locks the sharp horn corners (plain arc-length lets the horn fraction drift level->level
+    -> the ruled loft cuts the corner and collapses). Coarse (Na/Nb small) so the OCCT full loft completes."""
+    x, y = arc[:, 0], arc[:, 1]
+    hr = np.where(x > 40)[0][np.argmax(y[np.where(x > 40)[0]])]
+    hl = np.where(x < -40)[0][np.argmax(y[np.where(x < -40)[0]])]
+    lo, hi = sorted((int(hr), int(hl)))
+    return np.vstack([_seg(arc[:lo + 1], Na, False), _seg(arc[lo:hi + 1], Nb, False), _seg(arc[hi:], Na, False)])
+
+
+def arc_face(zc, arc, resamp):
+    """closed fat face from an OPEN face arc: resample (tip or landmark), close with the chord, force CCW (so
+    lofted solids are positive — outer/inner are opposite ribbon halves -> opposite winding). buffer(0)
+    fallback repairs a self-touching chord. CCW is applied per arc so the loft correspondence is preserved."""
+    q = resamp(arc)
+    if np.sum(q[:, 0] * np.roll(q[:, 1], -1) - np.roll(q[:, 0], -1) * q[:, 1]) < 0:
         q = q[::-1]
     try:
         return poly_face(zc, q)
@@ -104,15 +117,37 @@ def arc_face(zc, arc, N):
         return poly_face(zc, clean_ring(np.vstack([q, q[0]])))
 
 
-def feature_loft(levels, N=120):
-    """levels = list of (z, OPEN face arc). Resample each arc tip-to-tip (tips fixed at index 0/N-1 ->
-    consistent correspondence, no chord twist), close with the chord, ruled-loft. Reverse if the loft
-    came out inverted (outer/inner are opposite ribbon halves -> the loft normal can flip; a negative-volume
-    solid corrupts the downstream booleans)."""
-    s = solid(loft([arc_face(z, arc, N) for z, arc in levels], ruled=True))
+def feature_loft(levels, resamp):
+    """levels = list of (z, OPEN face arc). Resample each arc with a consistent correspondence (tips/horns
+    at fixed indices -> no twist), close with the chord, ruled-loft. Reverse if the loft came out inverted."""
+    s = solid(loft([arc_face(z, arc, resamp) for z, arc in levels], ruled=True))
     if s.volume < 0:
         s = Solid(s.wrapped.Reversed())
     return s
+
+
+def pair_loft(levels, resamp):
+    """ruled-loft each CONSECUTIVE PAIR and fuse -> the SAME stepless piecewise-ruled surface as a full loft,
+    but robust where the full multi-section loft chokes/collapses (each pair is just 2 sections). Adjacent
+    segments share the exact section face -> fuse welds them (like the old prism stack, but tapered not
+    vertical => no shelves). A pair that lofts bad (collapsed/zero) falls back to a 1mm prism for THAT pair
+    only -> a hairline step on that one segment instead of a lost wall."""
+    seg = None
+    for k in range(len(levels) - 1):
+        (z0, a0), (z1, a1) = levels[k], levels[k + 1]
+        s = None
+        try:
+            s = solid(loft([arc_face(z0, a0, resamp), arc_face(z1, a1, resamp)], ruled=True))
+            if s.volume < 0:
+                s = Solid(s.wrapped.Reversed())
+            if s.volume < 1.0:
+                s = None
+        except Exception:
+            s = None
+        if s is None:                                      # localized prism fallback (this pair only)
+            s = solid(extrude(arc_face(z0, a0, resamp), amount=z1 - z0 + 0.6))
+        seg = s if seg is None else solid(seg + s)
+    return seg
 
 
 # ---- extract mouth ribbons, classify by feature ----
@@ -196,12 +231,16 @@ def main():
   # ---- MOUTH: per-feature loft of fat outer-D / inner-D (+ burial cap into the body) ----
   outers, inners = [body_outer], [body_inner]
   ZTOP = {"base": 5.0, "trough": ZBURY, "bigU": ZBURY}  # base only bridges up to the trough; trough/bigU bury in body
+  TIP = [lambda a, n=n: resamp_tip(a, n) for n in (120, 100, 80, 60)]
+  HORN = [lambda a, p=p: resamp_horn(a, *p) for p in ((22, 38), (18, 32), (15, 30), (12, 24))]
+  RES_O = {"base": TIP, "trough": TIP, "bigU": HORN}   # big-U OUTER: horn-landmark (sharp horns won't arc-align)
+  RES_I = {"base": TIP, "trough": TIP, "bigU": TIP}    # big-U INNER: no sharp horns -> plain tip lofts clean
   for key in ("trough", "bigU", "base"):                # weld order: body<-trough/bigU (reach body), then base
     lv = feats[key]
     if not lv: continue
-    fp = (key == "bigU")                                # big-U loft twists -> proven prism stack
-    so = build_feature(key, [(z, o) for z, o, _ in lv], "outer", ztop=ZTOP[key], force_prism=fp)
-    si = build_feature(key, [(z, i) for z, _, i in lv], "inner", ztop=ZTOP[key], force_prism=fp)
+    pr = (key == "bigU")                                # big-U: pairwise ruled loft (full loft collapses)
+    so = build_feature(key, [(z, o) for z, o, _ in lv], "outer", RES_O[key], ztop=ZTOP[key], pair=pr)
+    si = build_feature(key, [(z, i) for z, _, i in lv], "inner", RES_I[key], ztop=ZTOP[key], pair=pr)
     if so: outers.append(so)
     if si: inners.append(si)
   OUTER = weld(outers); INNER = weld(inners)        # iterative weld -> single solids (compound-cut hangs)
@@ -210,7 +249,7 @@ def main():
   print(f"cut result solids vols={sorted([round(s.volume) for s in coerce(cutres).solids()])[-4:]}")
   duct = solid(coerce(cutres))                       # cut -> ShapeList; keep the wall solid
   for z, dz, rib in ears:                            # small overlap into big-U -> clean weld w/o smearing the lug
-    fin = solid(extrude(poly_face(z, ccw_miny(resamp(clean_ring(rib), 200))), amount=dz + 0.75))
+    fin = solid(extrude(poly_face(z, clean_ring(rib)), amount=dz + 0.75))
     res = coerce(duct.fuse(fin)); rs = [s for s in res.solids() if s.volume > 1.0]
     duct = max(rs, key=lambda s: s.volume) if rs else duct
   real = [s for s in duct.solids() if s.volume > 1.0]
@@ -225,35 +264,33 @@ def main():
 ZBURY = 17.0   # mouth feature tops extrude straight up to here -> buried in the body annulus -> weld seam
 
 
-def _cap(z, arc, N, ztop=ZBURY):
+def _cap(z, arc, resamp, ztop=ZBURY):
     """straight prism from the feature's top arc up to ztop (overlap the neighbour feature/body -> weld)."""
-    return solid(extrude(arc_face(z, arc, N), amount=max(ztop - z, 0.5)))
+    return solid(extrude(arc_face(z, arc, resamp), amount=max(ztop - z, 0.5)))
 
 
-def build_feature(key, levels, tag, ztop=ZBURY, N=120, force_prism=False):
-    """Loft the feature's OPEN face arcs (robust N fallback) + a cap extruded straight up to `ztop` (overlap
-    the neighbour feature/body so the weld connects). If loft fails (or force_prism), fall back to an
-    extrude-stack for THIS feature only. BIG-U (saddle/horns) is forced to prism: its loft twists+collapses
-    (horns won't arc-length align); a 1mm prism stack on those near-vertical walls steps <<1mm."""
-    s = Nuse = None
-    if len(levels) >= 2 and not force_prism:
-        for Ntry in (N, 100, 80, 60):
-            try:
-                s = feature_loft(levels, N=Ntry); Nuse = Ntry
-                print(f"  loft {key}/{tag} N={Ntry}: vol={s.volume:.0f} z[{s.bounding_box().min.Z:.1f},{s.bounding_box().max.Z:.1f}]"); break
-            except Exception as e:
-                last = str(e)[:30]
-        if s is None:
-            print(f"  loft {key}/{tag} FAIL {last} -> extrude-stack")
+def build_feature(key, levels, tag, resamps, ztop=ZBURY, pair=False):
+    """Build the feature wall stepless + a straight cap up to `ztop` (overlap neighbour/body -> weld).
+    pair=False: one full ruled loft (TROUGH/BASE — lofts cleanly). pair=True: pairwise ruled loft fused
+    (BIG-U — the full loft collapses/chokes on the saddle; pairwise is robust and equally stepless).
+    `resamps` tried finest->coarsest. Prism-stack only if every loft refuses (build always completes)."""
+    lofter = pair_loft if pair else feature_loft
+    s = used = None
+    for resamp in (resamps if len(levels) >= 2 else []):
+        try:
+            s = lofter(levels, resamp); used = resamp
+            print(f"  loft {key}/{tag}: vol={s.volume:.0f} z[{s.bounding_box().min.Z:.1f},{s.bounding_box().max.Z:.1f}]"); break
+        except Exception as e:
+            last = str(e)[:30]
     if s is None:
+        if len(levels) >= 2: print(f"  loft {key}/{tag} FAIL {last} -> extrude-stack")
         for k, (z, arc) in enumerate(levels):
             dz = (levels[k + 1][0] - z + 0.6) if k + 1 < len(levels) else max(ztop - z, 0.5)
-            slab = solid(extrude(arc_face(z, arc, N), amount=dz))
+            slab = solid(extrude(arc_face(z, arc, resamps[-1]), amount=dz))
             s = slab if s is None else solid(s + slab)
-        print(f"  prism {key}/{tag}: vol={s.volume:.0f} z[{s.bounding_box().min.Z:.1f},{s.bounding_box().max.Z:.1f}]")
         return s
     zt, top = levels[-1]
-    return solid(s.fuse(_cap(zt, top, Nuse, ztop)))
+    return solid(s.fuse(_cap(zt, top, used, ztop)))
 
 
 def weld(parts):
@@ -291,12 +328,35 @@ def finalize(duct):
         return Solid(w)
 
 
+def _weld_boundary(r, tol=0.1):
+    """weld ONLY open-edge (boundary) vertices that are within tol of each other -> closes the degenerate
+    knife-edge sliver at the ear<->big-U horn (3 coincident-but-unmerged verts) WITHOUT touching the bulk
+    mesh (a global merge over-welds the fine curved-wall tessellation -> shreds it)."""
+    from scipy.spatial import cKDTree
+    be = r.edges[trimesh.grouping.group_rows(r.edges_sorted, require_count=1)]
+    if not len(be):
+        return r
+    bv = np.unique(be.flatten())
+    parent = np.arange(len(r.vertices))
+    def find(x):
+        while parent[x] != x: parent[x] = parent[parent[x]]; x = parent[x]
+        return x
+    for a, b in cKDTree(r.vertices[bv]).query_pairs(tol):
+        parent[find(bv[a])] = find(bv[b])
+    remap = np.array([find(i) for i in range(len(r.vertices))])
+    r2 = trimesh.Trimesh(vertices=r.vertices, faces=remap[r.faces], process=False)
+    r2.update_faces(r2.nondegenerate_faces()); r2.update_faces(r2.unique_faces())
+    r2.merge_vertices(); r2.remove_unreferenced_vertices()
+    return r2
+
+
 def clean_export(p):
-    """drop the degenerate tessellation slivers (coincident-face triangles at the loft<->prism seams) so the
-    STL is a single watertight manifold; the BREP/STEP is already a valid solid."""
+    """drop degenerate tessellation slivers (coincident-face triangles at the loft<->prism seams) + weld the
+    boundary knife-edge -> single watertight STL manifold; the BREP/STEP is already a valid solid."""
     r = trimesh.load(p, force="mesh")
     r.merge_vertices(); r.update_faces(r.nondegenerate_faces()); r.update_faces(r.unique_faces())
     r.remove_unreferenced_vertices()
+    r = _weld_boundary(r)
     r.export(p)
     return r
 
