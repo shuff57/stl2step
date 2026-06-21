@@ -1,3 +1,33 @@
+# Handoff — lofted DUCT: SMOOTH mouth, watertight, 11/11, p99<1mm; FRONT-LIP/BAYONET = last residual
+
+## ★ UPDATE 20 (2026-06-20) — front-lip/bayonet-catch mangling = the last ~0.7%; approaches logged
+After UPDATE 19 (all mouth walls lofted, no shelves), the user flagged the FRONT OF THE LIP still looks
+mangled. Diagnosis (diag_lipwrinkle.png = reb vs src trough sections z0.5-13 overlaid; diag_lipfront.png):
+- The trough U floor is clean and the trough chord TIPS are STABLE (x±61.7,y-45 across z — NOT jittering).
+- The mangling is at x±62-70, y-45..-55, z3-6 = the BAYONET CATCH NOTCH region, where the EAR lug prisms +
+  trough tip + big-U overlap messily. Source has a clean STEPPED notch there; reb approximates it.
+- The EARS are the ONLY remaining prism feature (extruded fins, frozen ~z3.5 cross-section +2.25mm). The real
+  lug is a z-varying contoured bump with the catch hook -> a frozen prism reads blocky/mangled at the front.
+- Metric: FRONT band (y<-45,z<14) src->reb cov@1mm 99.0%, p99 1.0, max 1.5mm; whole-part 99.7%. So the last
+  ~0.3-0.7% + the visual mangling both live in this bayonet-catch corner. NO separate sealing-lip ring exists
+  in the source (1 loop with cy<-40 per z) — the trough IS the lip; don't add a lip feature.
+
+APPROACHES for the last 0.7% (in priority order; the catch is the documented frontier from UPDATE 14):
+1. LOFT THE EARS (kill the last prism): the ears exist as distinct non-straddle loops only z~2.5-4.5 (above
+   that they merge into big-U). Loft the 2-3 ear levels (rotation-min correspondence; the right ear lofted
+   before, left needs rotation-min not a fixed anchor) instead of extruding a frozen profile -> the lug
+   contour follows z. Short z-range, so few sections.
+2. EXPLICIT CATCH-HOOK NOTCH: model the bayonet catch at (±60,-45,z4-6, chorded ~2-3mm) as an analytic
+   wedge/box primitive cut (or added) AFTER the trough/ear build, so it's crisp instead of emergent from
+   overlapping fat solids. Half-model x>=0 + mirror (part is x-symmetric, symmetry median 0.10mm).
+3. DENSER EAR/TRANSITION SECTIONS: the trough-tip<->ear<->big-U triple junction at z4-6 is under-sectioned;
+   add z4.5/5.0 levels through the transition so the loft/weld has more to follow.
+4. TROUGH-TIP CLIP: clip the trough loft tips inboard to a clean x (e.g. ±55) and let a lofted ear own the
+   x55-78 bayonet zone, so the trough doesn't fight the ear in the messy corner.
+Validate each vs the FRONT band metric above + diag_lipwrinkle.png (no splay at the tips) + crisp catch.
+
+---
+
 # Handoff — lofted DUCT: SMOOTH mouth (ALL walls lofted, no prism shelves), watertight, 11/11, p99<1mm
 
 ## ★★★ UPDATE 19 (2026-06-20) — MOUTH FULLY SMOOTH: every mouth wall LOFTED (no prism shelves anywhere); watertight
