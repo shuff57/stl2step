@@ -12,7 +12,7 @@ surface fits. Run:  PYTHONUTF8=1 python -u spike/reb_bedleg.py
 import os, json
 import numpy as np
 from build123d import (BuildPart, BuildSketch, BuildLine, Plane, Polyline,
-                       make_face, loft, Box, Cylinder, Align, Pos, Rot,
+                       make_face, loft, Box, Cylinder, Align, Pos, Rot, Axis, Vector,
                        export_step, export_stl)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -63,7 +63,13 @@ with BuildPart() as leg:
 MIN = (Align.MIN, Align.MIN, Align.MIN)
 big = 300.0
 W = -3.17                                                              # wall offset from axis (measured)
-wedge = Pos(W, W, FLOOR) * Box(big, big, ZMAX - FLOOR + 20, align=MIN)  # quadrant {x>W, y>W}, z>=floor
+# Quadrant cut {x>W, y>W}, z>=floor, with R=|W| fillets on the inner vertical corner + the two floor
+# edges (measured: all cut edges round at R3.17; the inner-corner arc centres exactly on the axis).
+Hb = ZMAX - FLOOR + 20
+wbox = Pos(W, W, FLOOR) * Box(big, big, Hb, align=MIN)
+_ev = wbox.edges().filter_by(Axis.Z).sort_by_distance(Vector(W, W, FLOOR + Hb / 2))[0]   # inner vertical
+_eb = wbox.edges().group_by(Axis.Z)[0].sort_by_distance(Vector(W, W, FLOOR))[:2]          # 2 floor edges
+wedge = wbox.fillet(3.17, [_ev] + list(_eb))
 # Mounting holes: blind COUNTERBORED bores (NOT slots) — Ø11.9 entry then Ø9.9, ~26mm deep,
 # centred (55.25, z 234.95), drilled into each wall. Built as Z-cylinders rotated onto the bore axis;
 # align=MIN so each runs 0..-len from its start face, overlapping the cut mouth by 1mm.

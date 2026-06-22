@@ -1,6 +1,6 @@
 {
   "tol_mm": 1.0,
-  "version": 1782145815,
+  "version": 1782147303,
   "parts": {
     "bezel": {
       "hotspots": [
@@ -179,18 +179,18 @@
     "bedleg": {
       "hotspots": [
         {
-          "x": -1.87,
-          "y": -1.86,
-          "z": 191.91,
-          "mm": 1.31
+          "x": -0.21,
+          "y": -4.21,
+          "z": 278.58,
+          "mm": 1.02
         }
       ],
       "phase_deg": 0,
-      "rms_pct": 0.064,
-      "p95_pct": 0.106,
-      "max_mm": 2.27,
-      "coverage_pct": 99.87,
-      "uncaptured_pct": 0.13,
+      "rms_pct": 0.062,
+      "p95_pct": 0.105,
+      "max_mm": 1.38,
+      "coverage_pct": 99.95,
+      "uncaptured_pct": 0.05,
       "pass": true,
       "features": []
     }
