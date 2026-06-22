@@ -56,7 +56,7 @@ for z in levels:
         make_face()
     sections.append(s.sketch)
 with BuildPart() as leg:
-    loft(sections, ruled=True)
+    loft(sections, ruled=False)   # smooth (not ruled) -> no horizontal facet bands between stations
 
 # Cuts in ALGEBRA mode with absolute Pos(...) * Box(...) — unambiguous placement.
 # The two radial walls are NOT through the axis: each is offset W past centre (corner at (W,W)).
