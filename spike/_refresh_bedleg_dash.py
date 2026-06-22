@@ -1,7 +1,7 @@
 """Refresh ONLY the bed-leg dashboard assets. Self-contained (doesn't trigger bezel/flange/duct
 processing). Aligns src+reb on the circle-fit AXIS (bbox-center is skewed by the quarter cut), base z=0.
 Run: PYTHONUTF8=1 python spike/_refresh_bedleg_dash.py"""
-import os, json, time, numpy as np, trimesh
+import os, json, time, shutil, numpy as np, trimesh
 from scipy.spatial import cKDTree
 HERE = os.path.dirname(os.path.abspath(__file__)); DASH = os.path.join(HERE, "dash"); TOL = 1.0
 P = json.load(open(os.path.join(HERE, "bedleg_params.json")))
@@ -11,6 +11,11 @@ def heat_colors(d, tol):
     t = np.clip(d / tol, 0, 1)
     rgba = np.stack([np.clip(t*2,0,1), np.clip(2-t*2,0,1), np.zeros_like(t), np.ones_like(t)], 1)
     return (rgba * 255).astype(np.uint8)
+
+# Stage the fresh analytic STEP where the dash's download link expects it (/outputs_reb/bedleg.step),
+# so the download always matches this preview instead of a stale build.
+os.makedirs(os.path.join(HERE, "outputs_reb"), exist_ok=True)
+shutil.copy(os.path.join(HERE, "bedleg_reb.step"), os.path.join(HERE, "outputs_reb", "bedleg.step"))
 
 src = trimesh.load(SRC, force="mesh")
 src.apply_translation([-P["cx"], -P["cy"], -src.bounds[0, 2]])      # axis -> origin, base -> 0
