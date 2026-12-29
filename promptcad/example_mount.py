@@ -7,7 +7,7 @@ Resolved dims -> Params below. Run via the harness:
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pdlib import (new_part, add_body, rect, circle, pad, pocket, fillet_all_vertical_edges,
-                   top_face, finish)
+                   top_face, measure_features, finish)
 
 # ---- resolved dimensions (board 60x40, +wall clearance) -------------------
 doc, P = new_part(
@@ -38,4 +38,10 @@ for i, sgn in enumerate((-1, 1)):
     doc.recompute()
     pocket(body, hsk, P, "cav_h", name=f"ScrewHole{i}", through=True)
 
+# Check the hole pattern before writing any success report.
+offset = P.v("out_w") / 2 - 8
+holes = [(h["x"], h["y"]) for h in measure_features(body.Tip)
+         if h["r"] == P.v("screw_r")]
+if holes != [(-offset, 0), (offset, 0)]:
+    raise RuntimeError(f"unexpected screw holes: {holes}")
 finish(doc, "pi_mount", os.environ.get("PROMPTCAD_OUT", "."))

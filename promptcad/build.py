@@ -11,8 +11,11 @@ or from code:  from promptcad.build import run_macro
 """
 import argparse
 import glob
+import hashlib
 import json
 import os
+from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -60,24 +63,124 @@ def render_png(stl_path, png_path):
 
 
 def run_macro(macro_path, name, out_dir):
-    os.makedirs(out_dir, exist_ok=True)
-    env = dict(os.environ, PROMPTCAD_OUT=out_dir, PYTHONPATH=HERE)
-    log = os.path.join(out_dir, name + ".freecad.log")
-    with open(log, "w") as lf:
-        subprocess.run([find_freecadcmd(), macro_path], env=env,
-                       stdout=lf, stderr=subprocess.STDOUT, timeout=300)
+    if not name or name in (".", "..") or any(c in name for c in "/\\:"):
+        raise ValueError("Use a single model name, without a path")
+    output = Path(out_dir).resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    # FreeCAD can swallow a Python exception and exit zero. Require a report
+    # from this run alone. Exclusive creation also keeps two builds of the same
+    # name from mixing files. Leave an interrupted run for inspection.
+    stage = output / f".{name}.building"
+    stage.mkdir()
+    try:
+        return _build(macro_path, name, output, stage)
+    finally:
+        # If a filesystem error prevented rollback, retain the previous data
+        # in the locked directory for manual recovery.
+        if not (stage / "previous").exists():
+            shutil.rmtree(stage)
 
-    rj = os.path.join(out_dir, name + ".result.json")
-    if not os.path.exists(rj):
+
+def _build(macro_path, name, output, stage):
+    env = dict(os.environ, PROMPTCAD_OUT=str(stage), PYTHONPATH=HERE)
+    log = output / (name + ".freecad.log")
+    if log.is_symlink() or (log.exists() and not log.is_file()):
+        raise RuntimeError(f"unexpected log path {log}")
+    staged_log = stage / log.name
+    try:
+        with staged_log.open("x") as lf:
+            run = subprocess.run([find_freecadcmd(), macro_path], env=env,
+                                 stdout=lf, stderr=subprocess.STDOUT, timeout=300)
+    finally:
+        if staged_log.is_file():
+            staged_log.replace(log)
+    if run.returncode:
+        raise RuntimeError(f"FreeCAD exited {run.returncode} — see {log}")
+
+    report = stage / (name + ".result.json")
+    if not report.is_file() or report.is_symlink():
         raise RuntimeError(f"macro produced no result.json — see {log}")
-    with open(rj) as f:
+    with report.open() as f:
         result = json.load(f)
+    if (not isinstance(result, dict) or result.get("name") != name
+            or not isinstance(result.get("PASS"), bool)):
+        raise RuntimeError(f"unexpected model report — see {log}")
 
-    if result.get("stl") and os.path.exists(result["stl"]):
-        png = render_png(result["stl"], os.path.join(out_dir, name + ".png"))
-        result["png"] = png
-    result["log"] = log
+    result["log"] = str(log)
+    if not result["PASS"]:
+        # Return the geometry diagnostics. Never advertise files left by a
+        # previous successful attempt as the output of a rejected model.
+        return {**result, "step": None, "stl": None, "fcstd": None, "png": None}
+    if (result.get("valid_solid") is not True or result.get("recompute_errors") != []
+            or result.get("underconstrained_sketches") != []):
+        raise RuntimeError(f"inconsistent model report — see {log}")
+
+    exports = []
+    for field, suffix in (("step", ".step"), ("stl", ".stl"), ("fcstd", ".FCStd")):
+        artifact = stage / (name + suffix)
+        if (not artifact.is_file() or artifact.is_symlink() or not artifact.stat().st_size
+                or Path(result.get(field) or "") != artifact):
+            raise RuntimeError(f"missing or unexpected {suffix} export — see {log}")
+        exports.append(artifact)
+        result[field] = str(output / artifact.name)
+
+    preview = stage / (name + ".png")
+    result["png"] = None
+    if (render_png(str(stage / (name + ".stl")), str(preview))
+            and preview.is_file() and not preview.is_symlink() and preview.stat().st_size):
+        exports.append(preview)
+        result["png"] = str(output / preview.name)
+    result["sha256"] = {path.name: _digest(path) for path in exports}
+    report.write_text(json.dumps(result, indent=2))
+    _publish(output, exports, report, preview)
     return result
+
+
+def _digest(path):
+    sha = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            sha.update(chunk)
+    return sha.hexdigest()
+
+
+def _publish(output, exports, report, preview):
+    # FreeCAD users edit the published document. Replace only outputs that
+    # still match the last published report, including after a skipped preview.
+    old_report = output / report.name
+    hashes = {}
+    if old_report.is_file() and not old_report.is_symlink():
+        old = json.loads(old_report.read_text())
+        if not isinstance(old, dict) or not isinstance(old.get("sha256"), dict):
+            raise FileExistsError(f"unrecognized report {old_report}, choose another --out")
+        hashes = old["sha256"]
+    retire = [preview] if preview not in exports and preview.name in hashes else []
+    artifacts = [*exports, report]
+    # Remove the previous report first and publish the fresh report last.
+    # Restore the original set if e.g. an open CAD file prevents a rename.
+    backup = artifacts[0].parent / "previous"
+    backup.mkdir()
+    installed = []
+    saved = []
+    try:
+        for path in reversed(retire + artifacts):
+            dest = output / path.name
+            if dest.is_symlink() or (dest.exists() and not dest.is_file()):
+                raise RuntimeError(f"unexpected output path {dest}")
+            if dest.is_file():
+                saved.append(dest.replace(backup / dest.name))
+                if path != report and hashes.get(path.name) != _digest(saved[-1]):
+                    raise FileExistsError(f"preserving {dest}, choose another --out")
+        for path in artifacts:
+            installed.append(path.replace(output / path.name))
+    except BaseException:
+        for dest in reversed(installed):
+            dest.unlink()
+        for prior in reversed(saved):
+            prior.replace(output / prior.name)
+        backup.rmdir()
+        raise
+    shutil.rmtree(backup)
 
 
 def main():

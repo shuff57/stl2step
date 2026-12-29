@@ -12,7 +12,8 @@ Import from a macro run via freecadcmd:
     doc, P = new_part("mybox", w=60, d=40, h=12, wall=2.4)
     body = add_body(doc)
     outer = pad(body, rect(body, P, "w", "d"), P, "h")
-    finish(doc, "mybox", out_dir=r"<...>")
+    import os
+    finish(doc, "mybox", out_dir=os.environ["PROMPTCAD_OUT"])
 """
 import os
 import FreeCAD as App
@@ -178,6 +179,12 @@ def top_face(feature):
 
 def fillet_all_vertical_edges(feature, P, radius, name="Fillet"):
     """Fillet the vertical (Z-parallel) edges — the four corners of a box."""
+    # FreeCAD 1.1 can invalidate the first generated edge references on the
+    # first width edit. Recompute the spreadsheet dependencies twice before
+    # capturing the pad's edges, without changing any user dimensions.
+    for _ in range(2):
+        P.sheet.touch()
+        feature.Document.recompute()
     edges = []
     for i, e in enumerate(feature.Shape.Edges):
         try:
@@ -243,9 +250,12 @@ def finish(doc, name, out_dir, tip=None):
                 loose.append(o.Name)
 
     shape = tip.Shape if tip else None
-    valid = bool(shape and shape.isValid() and shape.Volume > 1e-6)
+    valid = bool(shape and shape.isValid() and shape.Solids and shape.Volume > 1e-6)
     bbox = shape.BoundBox if shape else None
 
+    # Under the harness, a macro must not publish over a prior successful
+    # build before validation. Standalone FreeCAD calls retain their out_dir.
+    out_dir = os.environ.get("PROMPTCAD_OUT", out_dir)
     os.makedirs(out_dir, exist_ok=True)
     step = os.path.join(out_dir, name + ".step")
     stl = os.path.join(out_dir, name + ".stl")
@@ -292,16 +302,24 @@ def _demo(out_dir):
     inner.setExpression("Constraints.Cavity_d", f"{P.e('out_d')} - 2*{P.e('wall')}")
     doc.recompute()
     pocket(body, inner, P, "cav_h")
+    # Test the editable parameter before writing any success report. Increasing
+    # the wall must shrink the cavity, then the original volume must return.
+    v0 = body.Tip.Shape.Volume
+    try:
+        P.sheet.set("B4", "4.0")
+        doc.recompute()
+        v1 = body.Tip.Shape.Volume
+        if not v1 > v0:
+            raise RuntimeError(f"parametric propagation failed: {v0} -> {v1}")
+    finally:
+        P.sheet.set("B4", str(P.v("wall")))
+        doc.recompute()
+    if abs(body.Tip.Shape.Volume - v0) > 1e-6:
+        raise RuntimeError("restoring the wall did not restore the original solid")
     res = finish(doc, "demo_enclosure", out_dir)
-    assert res["valid_solid"], f"solid invalid: {res}"
-    assert res["PASS"], f"self-check FAIL: {res}"
-    # parametric propagation: bump wall, cavity must shrink -> volume up
-    v0 = res["volume"]
-    P.sheet.set("B4", "4.0")  # wall 2.4 -> 4.0
-    doc.recompute()
-    v1 = doc.getObject("Body").Tip.Shape.Volume
-    assert v1 > v0, f"parametric propagation failed: {v0} -> {v1}"
-    App.Console.PrintMessage(f"SELFCHECK OK  vol {v0} -> {round(v1,2)} on wall bump\n")
+    if not res["PASS"]:
+        raise RuntimeError(f"self-check FAIL: {res}")
+    App.Console.PrintMessage(f"SELFCHECK OK  vol {round(v0,2)} -> {round(v1,2)} on wall bump\n")
     return res
 
 

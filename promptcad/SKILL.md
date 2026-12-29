@@ -33,11 +33,13 @@ it headless. The helpers exist so the fragile part (constrained sketches) can't 
      │
      ▼
 4. VERIFY    python -m promptcad.build <name>.py --name <name> --out <dir>
-             Gate on result JSON: PASS==true, valid_solid, bbox matches intent,
+             Require a zero exit code and check this run's result against
+             PASS==true, valid_solid, bbox matches intent,
              recompute_errors==[], underconstrained_sketches==[]. Read the .png.
              HOLE-CRITICAL parts: also MEASURE — the coarse preview can't show
              small holes. Use pdlib.measure_features(body.Tip) and assert the
-             bore/hole radii + positions match the resolved spec (pitch, dia).
+             bore/hole radii + positions match the resolved spec (pitch, dia)
+             before calling finish().
      │  FAIL ─┐
      ▼        │ 5. SELF-HEAL: read <name>.freecad.log for the exception, fix the
    DELIVER    │    macro, rerun. Max 3 attempts, then stop and show the user.
@@ -72,14 +74,24 @@ Runs inside `freecadcmd`. Import: `sys.path.insert(0, <promptcad dir>); from pdl
 - Every dimension goes through `Params`. No magic numbers in geometry — they'd be un-editable.
 - Attach pockets/holes with `top_face(feat)`, never a literal `"Face6"` (indices shift).
 - Aliases: `Params` auto-prefixes reserved short names (`w`→`p_w`); reference via `P.e()`, never raw.
-- `freecadcmd` swallows Python exceptions — a failed macro just writes no result.json. The
-  harness treats missing result.json as failure and points you at the `.freecad.log`.
+- Run only trusted macros. They execute Python with your account's permissions.
+- Build one part per run. Perform all geometry checks before calling
+  `finish(doc, name, os.environ["PROMPTCAD_OUT"])` as the last step. Match
+  `name` to `--name`. The temporary directory holds only the managed exports.
+- Pick a fresh `--out` directory for a new version after editing a published
+  file. The harness checks saved file hashes to protect your changes.
+- A failed run leaves the previous successful files in place. Check the command's
+  exit status and latest `.freecad.log` before using a saved report. A preview is
+  available only if this run supplies a PNG path.
+- If `.<name>.building` already exists, check for a running build first. After
+  it stops, inspect any `previous` folder and preserve those files before moving
+  the interrupted build directory aside.
 - The .png is a coarse matplotlib preview (no depth-sort). Trust the geometric gate, not the pixels.
 
 ## Try it
 
 ```
-python -m promptcad.build promptcad/example_mount.py --name pi_mount --out ./out
+python -m promptcad.build promptcad/example_mount.py --name pi_mount --out ./promptcad/out
 ```
 builds a wall-mount enclosure (envelope + rounded corners + board cavity + 2 screw holes),
 all parameters live in the FCStd's `Params` sheet.
